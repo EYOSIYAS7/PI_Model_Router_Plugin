@@ -29,7 +29,12 @@ harbor run -t <task> -a pi \
 - No cache reads on these short sessions (prefixes under about 1,750 tokens). The direct probe the same day saw
   Lightning cache 2,112 of 3,410 tokens, so caching may need a longer prefix (see 2026-12-08-nvidia-nim-probe.md).
 - Most wall-clock time is container setup: Harbor installs nvm, Node 22 and Pi in every trial.
-- Gemini through Harbor is unsolved. Next options: Pi's native `google` provider (Harbor's
-  `--skip-model-parsing-and-provider-mapping` is on `harbor trial start`, not `harbor run`), or a Pi `models.json`
-  compat setting that drops `store`. The plugin switches models inside Pi, so this belongs to the plugin ticket.
+- **Gemini fix (same day, later run `smoke-gemini-native`):** a job config (`harbor run -c`) with
+  `agents[0].model_name: google/gemini-3.5-flash-lite`, `skip_model_parsing: true` and
+  `env: {GEMINI_API_KEY: "${GEMINI_API_KEY}"}` (Harbor resolves `${VAR}` from the host, so no key is written to
+  any config file; checked: none in the saved `config.json`). Pi used its native `google` provider: 2 calls
+  (input 1,355 and 1,437 tokens, cacheRead 0), wrote `hello.txt` correctly, normal stop.
+  The trial still has no reward: **`VerifierTimeoutError` after 120 s**, i.e. Harbor's test step timed out after
+  Pi had finished (total 8 m 8 s; the earlier NVIDIA trials verified fine). Treated as a slow-machine/network
+  issue in the verifier, not a Gemini issue; give real runs a larger `--verifier-timeout-multiplier`.
 - Snap Docker needed path workarounds; see `scripts/harbor-env.sh`.
