@@ -1,0 +1,39 @@
+{
+  "providers": {
+    "nvidia": {
+      "baseUrl": "https://integrate.api.nvidia.com/v1",
+      "apiKey": "$NVIDIA_API_KEY",
+      "api": "openai-completions",
+      "models": [
+        {
+          "id": "nvidia/nemotron-3.5-lightning-30b-a3b",
+          "reasoning": true,
+          "cost": {
+            "input": 0.06,
+            "output": 0.16,
+            "cacheRead": 0.03,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "nvidia/nemotron-3-ultra-550b-a55b",
+          "reasoning": true,
+          "cost": {
+            "input": 0.25,
+            "output": 2.0,
+            "cacheRead": 0.1,
+            "cacheWrite": 0
+          }
+        }
+      ],
+      "compat": {
+        "thinkingFormat": "chat-template",
+        "chatTemplateKwargs": {
+          "enable_thinking": {
+            "$var": "thinking.enabled"
+          }
+        }
+      }
+    }
+  }
+}
