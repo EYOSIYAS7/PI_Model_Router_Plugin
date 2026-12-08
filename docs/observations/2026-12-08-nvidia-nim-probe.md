@@ -24,3 +24,10 @@ Same 3,410-token prompt (long system prefix + short user turn) sent twice per mo
 - Lightning's free endpoint caches a prefix: 2,112 of 3,410 tokens (62%) on the repeat, which suggests block-granular caching.
 - Ultra's free endpoint reported **no cache hit** on an identical repeat. One trial only: it may not cache at all, or may need a longer prefix or a warm-up. To re-test with longer prompts and in Pi sessions.
 - Both models emit reasoning tokens even for a one-word answer (Ultra 22, Lightning 116), billed as output.
+
+## Account rate limit (seen in the build.nvidia.com account page, 2026-12-08)
+
+- The account page states: "Your API Rate Limit: Up to 40 rpm". No daily cap is shown there.
+- Combined with the trial terms (§1.4: credits deducted per use, amount not stated), the binding unknown is the
+  trial's total credits, not a per-day limit. The API itself sends no rate-limit headers (see above), so a 429 is
+  the only in-band signal.
