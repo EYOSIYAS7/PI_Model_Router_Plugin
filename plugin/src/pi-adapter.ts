@@ -2,13 +2,19 @@
 // Switches are applied at turn_end (ADR 0002), so they reach the very next request.
 //
 // Environment:
-//   ROUTER_ROUTING=off      configurations A and B: pinned model, rate limit only
+//   ROUTER_ROUTING=off      the off switch for a whole run (configurations A and B): no routing, Pi stays
+//                           on the model it was started with (Ultra·on for A and Best runs), rate limit
+//                           and receipt only. /route on still turns routing on.
 //   ROUTER_ENGINE=judge     use the judge engine (LLM on Lightning) instead of the rules engine
 //   ROUTER_TRACE_FILE       where decision records go (Harbor: /logs/agent/router/trace.jsonl)
 //   ROUTER_POLICY_FILE      policy to load (default: policy.yaml next to this plugin)
 //   ROUTER_PRICES_FILE      list prices (default: prices.json next to this plugin)
-import { appendFileSync, mkdirSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+//   ROUTER_RECEIPT_FILE     receipt (JSON; a .txt with the same text goes next to it). Default: next to
+//                           the trace file, "trace" renamed "receipt" (Harbor: /logs/agent/router/receipt.json)
+//
+// Command: /route (the last five decisions), /route off (pinned model, no routing), /route on.
+import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createRouter, rulesEngine, type Command, type CoreEvent, type Engine, type TraceRecord } from "./core/router.ts";
 import { createJudgeEngine } from "./core/judge.ts";
@@ -109,6 +115,14 @@ export default function routerExtension(pi: any): void {
 	const write = (records: TraceRecord[]) => {
 		for (const r of records) appendFileSync(file, JSON.stringify(r) + "\n");
 	};
+	const receiptFile =
+		process.env.ROUTER_RECEIPT_FILE ?? join(dirname(file), basename(file).replace(/^trace/, "receipt").replace(/\.jsonl$/, "") + ".json");
+
+	/** To the engineer: Pi's UI when there is one, otherwise stderr (Harbor's print mode keeps stdout). */
+	function show(text: string, ctx: any): void {
+		if (ctx?.hasUI && ctx.ui?.notify) ctx.ui.notify(text, "info");
+		else process.stderr.write(`[router] ${text.replace(/\n/g, "\n[router] ")}\n`);
+	}
 
 	async function apply(commands: Command[], ctx: any): Promise<void> {
 		for (const c of commands) {
@@ -144,7 +158,24 @@ export default function routerExtension(pi: any): void {
 		const out = await router.handle(e);
 		write(out.records);
 		await apply(out.commands, ctx);
+		const receipt = out.records.find((r) => r.type === "receipt");
+		if (receipt) {
+			// Each task's end rewrites it: it covers the session so far.
+			mkdirSync(dirname(receiptFile), { recursive: true });
+			writeFileSync(receiptFile, JSON.stringify(receipt, null, 2) + "\n");
+			writeFileSync(receiptFile.replace(/\.json$/, "") + ".txt", (out.text ?? "") + "\n");
+		}
+		if (out.text) show(out.text, ctx);
 	}
+
+	pi.registerCommand("route", {
+		description: "Router: the last five decisions; /route off returns to the pinned model, /route on resumes",
+		getArgumentCompletions: (prefix: string) =>
+			["off", "on", "status"].filter((a) => a.startsWith(prefix.trim())).map((a) => ({ value: a, label: a })),
+		handler: async (args: string, ctx: any) => {
+			await step({ type: "route", now: Date.now(), args: args ?? "" }, ctx);
+		},
+	});
 
 	pi.on("session_start", async (_e: any, ctx: any) => {
 		await step({ type: "session_start", now: Date.now() }, ctx);

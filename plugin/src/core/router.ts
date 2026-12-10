@@ -3,10 +3,12 @@
 // An engine gives advice (a step, a confidence, reasons); the policy settles the decision. Two
 // engines share one interface: the rules engine (Best) and the judge engine (judge.ts, an LLM on
 // Lightning). Swapping the engine changes nothing in the policy.
+// The engineer's controls (ticket 07): `/route` text, `/route off|on`, and a receipt at agent_end.
 // Not yet here (later tickets, same interface): fallback, sub-tasks.
 import { loadPolicy, PolicyError, type Policy, type Step } from "./policy.ts";
 import { pathMatches, repoRelative, textMentions } from "./floors.ts";
 import { overlaps, parsePatch, shiftRange, testResult, type LineRange } from "./signals.ts";
+import { buildReceipt, decisionText, receiptText, stepName, type CallLog, type EngineCallLog } from "./receipt.ts";
 import {
 	coldReason,
 	estimateStay,
@@ -70,6 +72,8 @@ export type CoreEvent =
 	  }
 	/** Pi compacted the session (its own threshold compaction; the plugin never triggers one). */
 	| { type: "compaction"; now: number; reason: string | null; tokensBefore: number | null }
+	/** The engineer typed `/route [off|on|status]`. */
+	| { type: "route"; now: number; args: string }
 	| { type: "agent_end"; now: number };
 
 export type Command =
@@ -86,6 +90,8 @@ export type TraceRecord = Record<string, unknown> & { type: string };
 export interface StepResult {
 	commands: Command[];
 	records: TraceRecord[];
+	/** For the engineer's console: the `/route` answer, or the receipt at agent_end. */
+	text?: string;
 }
 
 /** What every engine sees. */
@@ -216,7 +222,11 @@ export interface RouterOptions {
 	/** Used only when the policy cannot be loaded: Pi stays on this model (configuration A). */
 	fallbackPinned: { provider: string; id: string };
 	engine?: Engine;
-	/** false = configurations A and B: no switching, no decision records; the rate limit still applies. */
+	/**
+	 * false = routing starts off (configurations A and B, and the ROUTER_ROUTING=off switch): no
+	 * switching, no decision records, Pi stays on the model it was started with; the rate limit,
+	 * cost bookkeeping and the receipt still apply. `/route on` can still turn it on.
+	 */
 	routing?: boolean;
 	/** Injected for tests. The judge's own calls are held by the same rate limit as Pi's. */
 	sleep?: (ms: number) => Promise<void>;
@@ -233,6 +243,11 @@ const realSleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 export function createRouter(opts: RouterOptions): Router {
 	const engine = opts.engine ?? rulesEngine;
 	const routing = opts.routing ?? true;
+	let on = routing; // the runtime switch: /route off and /route on
+	let started = false; // a task has arrived
+	// Started off by configuration (A, B) and never turned on: the trace stays as it was before
+	// ticket 07 (the loaded record, rate waits, the receipt), nothing about floors or breaches.
+	const traced = () => routing || decisions > 0;
 	const sleep = opts.sleep ?? realSleep;
 	let policy: Policy | null = null;
 	let policyError: string | null = null;
@@ -271,6 +286,11 @@ export function createRouter(opts: RouterOptions): Router {
 	const callSeconds: number[] = []; // request sent to response ended, every call so far
 	let callStart: number | null = null; // the current call's first request, after any rate-limit wait
 	const breaches: Breach[] = [];
+	// For /route and the receipt (ticket 07).
+	const callLog: CallLog[] = [];
+	const engineLog: EngineCallLog[] = [];
+	const decisionRecords: TraceRecord[] = [];
+	let compactedSinceCall = false;
 
 	function addCost(model: string, u: Usage | null): void {
 		if (!u) return;
@@ -555,6 +575,7 @@ export function createRouter(opts: RouterOptions): Router {
 			if (engineCall) {
 				records.push({ type: "engine_call", ts: iso(now), engine: engine.name, point, ...engineCall });
 				addCost(engineCall.model, engineCall.usage);
+				engineLog.push({ model: engineCall.model, usage: engineCall.usage });
 			}
 			lastAdvice = advice;
 		} else {
@@ -658,7 +679,7 @@ export function createRouter(opts: RouterOptions): Router {
 				if (pending && e.sent) pending.sent = e.sent;
 				const t = throttle(e.now);
 				// A call's latency starts at its first request, once any rate-limit wait is over.
-				if (policy && routing && callStart === null) {
+				if (policy && callStart === null) {
 					const w = t.commands.find((x) => x.type === "wait");
 					callStart = e.now + (w && w.type === "wait" ? w.ms : 0);
 				}
@@ -683,13 +704,17 @@ export function createRouter(opts: RouterOptions): Router {
 				return { commands: [], records: [{ ...loaded, pinned: policy.pinned.id }] };
 			}
 
-			if (!policy || !routing) return { commands: [], records: [] };
+			if (e.type === "route") return route(e.now, e.args);
+
+			if (!policy) return { commands: [], records: [] };
 
 			if (e.type === "compaction") {
 				// Every model's cached prefix is gone. Pi compacts between turns, after the next call
 				// was decided but before it is sent: decide it again, now at a cold moment.
 				for (const m of Object.values(cache)) m.compactedSince = true;
+				compactedSinceCall = true;
 				const record = { type: "compaction", ts: iso(e.now), afterCall: call, reason: e.reason, tokensBefore: e.tokensBefore };
+				if (!on) return { commands: [], records: traced() ? [record] : [] };
 				if (!pending) return { commands: [], records: [record] };
 				const replaced = pending;
 				// Undo the replaced decision's effect on the switch count and dwell before deciding again.
@@ -713,19 +738,32 @@ export function createRouter(opts: RouterOptions): Router {
 			if (e.type === "task_start") {
 				taskText = e.taskText;
 				root = e.root ?? null;
+				started = true;
 				const records: TraceRecord[] = [];
 				for (const f of policy.pathFloors) {
 					const g = f.paths.find((x) => textMentions(taskText, x));
 					if (g) records.push(...raiseFloor(f.id, "path", f.step, `task text names ${g}`, e.now));
 				}
+				// Off: floors are still tracked (for /route on), but no decision is made.
+				if (!on) return { commands: [], records: traced() ? records : [] };
 				const first = await decide(e.now, "task_start");
 				return { commands: first.commands, records: [...records, ...first.records] };
 			}
 
 			if (e.type === "turn_end") {
 				// A task_start the adapter missed: decide now, so no call goes unrecorded.
-				if (!pending && call === 0 && decisions === 0) await decide(e.now, "task_start");
+				if (on && !pending && call === 0 && decisions === 0) await decide(e.now, "task_start");
 				call += 1;
+				callLog.push({
+					call,
+					model: e.served?.id ?? null,
+					usage: e.usage,
+					start: callStart,
+					end: e.respondedAt ?? e.now,
+					compactedBefore: compactedSinceCall,
+					routingOff: !on,
+				});
+				compactedSinceCall = false;
 				if (callStart !== null) {
 					callSeconds.push(Math.max(0, (e.respondedAt ?? e.now) - callStart) / 1000);
 					callStart = null;
@@ -768,7 +806,7 @@ export function createRouter(opts: RouterOptions): Router {
 				}
 				const records: TraceRecord[] = [];
 				if (pending) {
-					records.push({
+					const rec: TraceRecord = {
 						type: "decision",
 						id: pending.id,
 						ts: pending.ts,
@@ -800,17 +838,23 @@ export function createRouter(opts: RouterOptions): Router {
 							: null,
 						stopReason: e.stopReason,
 						usage: e.usage,
-					});
+					};
+					records.push(rec);
+					decisionRecords.push(rec);
 					decided.push(pending.id);
 					pending = null;
 				}
 				const breachRecords = checkBreaches(policy, e.now);
+				// Off: bookkeeping only (cost, cache, floors, breaches for the receipt); no decision.
+				// Started off by configuration (A, B): nothing in the trace but the rate limit, as before.
+				if (!on) return { commands: [], records: traced() ? [...floorRecords, ...breachRecords] : [] };
 				const next = await decide(e.now, signalRaised ? "step_up_signal" : "after_call");
 				return { commands: next.commands, records: [...records, ...floorRecords, ...breachRecords, ...next.records] };
 			}
 
 			// agent_end: the decision made after the last call never ran; it is not recorded.
 			pending = null;
+			const receipt = makeReceipt(e.now);
 			return {
 				commands: [],
 				records: [
@@ -819,13 +863,113 @@ export function createRouter(opts: RouterOptions): Router {
 						ts: iso(e.now),
 						calls: call,
 						decisions: decided,
-						// For the receipt (ticket 07): cost at list prices and every breach.
 						costUsd,
 						unpricedModels: [...unpriced],
 						flags: breaches.map((b) => ({ ...b })),
 					},
+					receipt as unknown as TraceRecord,
 				],
+				text: receiptText(receipt),
 			};
 		},
 	};
+
+	function makeReceipt(now: number) {
+		return buildReceipt({
+			ts: iso(now),
+			plugin: PLUGIN_VERSION,
+			policyVersion: policy?.version ?? null,
+			engine: routing || decisionRecords.length ? engine.name : null,
+			prices,
+			calls: callLog,
+			engineCalls: engineLog,
+			decisions: decisionRecords,
+			breaches,
+			pinned: policy ? { id: policy.pinned.model.id, cacheBlockTokens: policy.pinned.model.cacheBlockTokens } : null,
+			cacheLifetimeMs: policy?.cacheLifetimeMs ?? 5 * 60_000,
+		});
+	}
+
+	/** The decision made for the next call, as a record-shaped object for /route. */
+	function pendingRecord(p: Pending): TraceRecord {
+		return {
+			type: "decision",
+			id: p.id,
+			call: p.call,
+			engine: engine.name,
+			consulted: p.consulted,
+			advice: p.advice,
+			rule: p.rule,
+			decision: { step: p.step.id, model: p.step.model.id, thinking: p.step.thinking, switched: p.switched, effortChanged: p.effortChanged },
+			estimates: p.estimates,
+			refused: p.refused,
+			blocked: p.blocked,
+		};
+	}
+
+	/** `/route`, `/route status`, `/route off`, `/route on`. */
+	async function route(now: number, args: string): Promise<StepResult> {
+		const arg = args.trim().toLowerCase();
+		const rec = (extra: Record<string, unknown>): TraceRecord => ({ type: "route", ts: iso(now), command: arg || "status", ...extra });
+		if (!policy) {
+			return {
+				commands: [],
+				records: [rec({ routing: "pinned", error: policyError })],
+				text: `The policy could not be loaded (${policyError}); Pi stays on the pinned model ${opts.fallbackPinned.id} and /route off|on has no effect.`,
+			};
+		}
+		const pin = policy.pinned;
+		if (arg === "off") {
+			const dropped = pending?.id ?? null;
+			if (pending) {
+				// The decision for the next call never runs: undo its effect on the switch count and dwell.
+				if (pending.switched) modelSwitches -= 1;
+				current = pendingFrom;
+				callsOnModel = callsOnModelBefore;
+				pending = null;
+			}
+			if (!current || current.model.name !== pin.model.name) callsOnModel = 0;
+			current = pin;
+			const was = on;
+			on = false;
+			return {
+				// Both, always: Pi may be on any model or thinking level when the engineer asks.
+				commands: [
+					{ type: "set_model", provider: pin.model.provider, id: pin.model.id },
+					{ type: "set_thinking", on: pin.thinking },
+				],
+				records: [rec({ routing: "off", step: pin.id, afterCall: call, droppedDecision: dropped })],
+				text:
+					`Routing is ${was ? "now" : "still"} off: Pi is on the pinned step ${stepName(pin.id)} (${pin.model.id}, configuration A) from the next call` +
+					`${dropped ? `; the decision ${dropped} made for it is dropped` : ""}. /route on resumes routing.`,
+			};
+		}
+		if (arg === "on") {
+			if (on) return { commands: [], records: [rec({ routing: "on", afterCall: call })], text: "Routing is already on." };
+			on = true;
+			const records = [rec({ routing: "on", afterCall: call })];
+			if (!started) return { commands: [], records, text: "Routing is on: the first decision is made when the task arrives." };
+			const next = await decide(now, "after_call");
+			const p = pending as Pending | null;
+			return {
+				commands: next.commands,
+				records: [...records, ...next.records],
+				text: `Routing is on: the next call (${call + 1}) runs on ${p ? stepName(p.step.id) : "the decided step"}${p ? ` (rule ${p.rule})` : ""}.`,
+			};
+		}
+		if (arg !== "" && arg !== "status") {
+			return { commands: [], records: [], text: "Usage: /route (the last five decisions), /route off (pinned model, no routing), /route on (resume)." };
+		}
+		const head = [
+			`Routing is ${on ? "on" : "off"}. Policy ${policy.version}, ${engine.name} engine, pinned step ${stepName(pin.id)}.`,
+			`${call} calls so far; estimated cost ${"$" + costUsd.toFixed(4)} (list prices).` +
+				(floors.size ? ` Floors in force: ${[...floors.values()].map((f) => `${f.id} (${stepName(f.step)})`).join(", ")}.` : ""),
+		];
+		const last = decisionRecords.slice(-5);
+		const body: string[] = [];
+		if (pending) body.push("Decided for the next call:", decisionText(pendingRecord(pending), true));
+		body.push(last.length ? `The last ${last.length} decision${last.length > 1 ? "s" : ""}, newest first:` : "No decisions recorded yet.");
+		for (const d of [...last].reverse()) body.push(decisionText(d));
+		return { commands: [], records: [rec({ routing: on ? "on" : "off" })], text: [...head, ...body].join("\n") };
+	}
 }
