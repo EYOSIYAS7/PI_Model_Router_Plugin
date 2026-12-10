@@ -11,6 +11,9 @@
 //   ROUTER_PRICES_FILE      list prices (default: prices.json next to this plugin)
 //   ROUTER_RECEIPT_FILE     receipt (JSON; a .txt with the same text goes next to it). Default: next to
 //                           the trace file, "trace" renamed "receipt" (Harbor: /logs/agent/router/receipt.json)
+//   ROUTER_RATE_FILE        the request budget shared by every Pi process on the NVIDIA key (ticket 08).
+//                           Default: rate-budget-nvidia.json next to the trace file. Set for this
+//                           process so that child processes (sub-tasks) inherit it.
 //
 // Command: /route (the last five decisions), /route off (pinned model, no routing), /route on.
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -18,6 +21,7 @@ import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createRouter, rulesEngine, type Command, type CoreEvent, type Engine, type TraceRecord } from "./core/router.ts";
 import { createJudgeEngine } from "./core/judge.ts";
+import { fileBudget } from "./rate-file.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const PINNED = { provider: "nvidia", id: "nvidia/nemotron-3-ultra-550b-a55b" };
@@ -107,10 +111,13 @@ export default function routerExtension(pi: any): void {
 		return { baseUrl: r.baseUrl ?? model.baseUrl ?? NVIDIA_URL, apiKey, headers: { ...(r.headers ?? {}) } };
 	}
 	const engine = process.env.ROUTER_ENGINE === "judge" ? nvidiaJudge(judgeAuth) : rulesEngine;
-	const router = createRouter({ policyText, fallbackPinned: PINNED, routing, engine, prices });
+	const file = traceFile();
+	const rateFile = (process.env.ROUTER_RATE_FILE ??= join(dirname(file), "rate-budget-nvidia.json"));
+	const budget = fileBudget(rateFile);
+	const router = createRouter({ policyText, fallbackPinned: PINNED, routing, engine, prices, budget });
 	let respondedAt: number | undefined; // when the last assistant message ended
 	let compactReason: string | null = null;
-	const file = traceFile();
+	let ended = false; // the receipt for the current run is written
 	mkdirSync(dirname(file), { recursive: true });
 	const write = (records: TraceRecord[]) => {
 		for (const r of records) appendFileSync(file, JSON.stringify(r) + "\n");
@@ -198,6 +205,18 @@ export default function routerExtension(pi: any): void {
 		return undefined; // payload unchanged
 	});
 
+	// A 429 starts a back-off that every process on the budget honours; Pi then retries.
+	pi.on("after_provider_response", async (e: any, ctx: any) => {
+		const h = e.headers ?? {};
+		const ra = h["retry-after"] ?? h["Retry-After"];
+		let retryAfterMs: number | null = null;
+		if (ra !== undefined) {
+			const secs = Number(ra);
+			retryAfterMs = Number.isFinite(secs) ? secs * 1000 : Math.max(0, Date.parse(String(ra)) - Date.now()) || null;
+		}
+		await step({ type: "provider_response", now: Date.now(), status: Number(e.status), retryAfterMs }, ctx);
+	});
+
 	pi.on("message_end", (e: any) => {
 		if (e.message?.role === "assistant") respondedAt = Date.now();
 	});
@@ -216,6 +235,7 @@ export default function routerExtension(pi: any): void {
 	pi.on("turn_end", async (e: any, ctx: any) => {
 		const m = e.message ?? {};
 		const isAssistant = m.role === "assistant";
+		ended = false;
 		const argsById = new Map<string, any>();
 		for (const c of isAssistant ? (m.content ?? []) : []) if (c?.type === "toolCall") argsById.set(c.id, c.arguments ?? {});
 		await step(
@@ -226,6 +246,7 @@ export default function routerExtension(pi: any): void {
 				served: isAssistant && m.model ? { provider: m.provider, id: m.model } : null,
 				usage: isAssistant && m.usage ? m.usage : null,
 				stopReason: isAssistant ? (m.stopReason ?? null) : null,
+				errorMessage: isAssistant && typeof m.errorMessage === "string" ? m.errorMessage : undefined,
 				tools: (e.toolResults ?? []).map((t: any) => {
 					// The tool's arguments are on the assistant message's tool call with the same id.
 					const args = argsById.get(t.toolCallId) ?? {};
@@ -242,7 +263,17 @@ export default function routerExtension(pi: any): void {
 		);
 	});
 
-	pi.on("agent_end", async (_e: any, ctx: any) => {
+	// The receipt: at agent_end, unless the run ended on an error Pi may retry (a 429); then at
+	// agent_settled, which Pi fires once no retry, compaction or follow-up is left.
+	pi.on("agent_end", async (e: any, ctx: any) => {
+		const last = [...(e.messages ?? [])].reverse().find((m: any) => m?.role === "assistant");
+		if (last?.stopReason === "error" || ended) return;
+		ended = true;
+		await step({ type: "agent_end", now: Date.now() }, ctx);
+	});
+	pi.on("agent_settled", async (_e: any, ctx: any) => {
+		if (ended) return;
+		ended = true;
 		await step({ type: "agent_end", now: Date.now() }, ctx);
 	});
 }

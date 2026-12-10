@@ -8,6 +8,7 @@
 import { loadPolicy, PolicyError, type Policy, type Step } from "./policy.ts";
 import { pathMatches, repoRelative, textMentions } from "./floors.ts";
 import { overlaps, parsePatch, shiftRange, testResult, type LineRange } from "./signals.ts";
+import { backoffMs, memoryBudget, type RateBudget } from "./rate-budget.ts";
 import { buildReceipt, decisionText, receiptText, stepName, type CallLog, type EngineCallLog } from "./receipt.ts";
 import {
 	coldReason,
@@ -66,12 +67,16 @@ export type CoreEvent =
 			served: { provider: string; id: string } | null;
 			/** When the model's response ended (before the tools ran): the cache clock starts here. */
 			respondedAt?: number;
+			/** Pi's error text when stopReason is "error" (a failed attempt Pi may retry). */
+			errorMessage?: string;
 			usage: Usage | null;
 			stopReason: string | null;
 			tools: ToolOutcome[];
 	  }
 	/** Pi compacted the session (its own threshold compaction; the plugin never triggers one). */
 	| { type: "compaction"; now: number; reason: string | null; tokensBefore: number | null }
+	/** The provider answered a request (Pi's after_provider_response). A 429 starts a shared back-off. */
+	| { type: "provider_response"; now: number; status: number; retryAfterMs?: number | null }
 	/** The engineer typed `/route [off|on|status]`. */
 	| { type: "route"; now: number; args: string }
 	| { type: "agent_end"; now: number };
@@ -144,6 +149,8 @@ export interface Engine {
 	name: string;
 	/** Decision points where this engine is asked; elsewhere its last advice stands. */
 	consultedAt: DecisionPoint[];
+	/** It calls an LLM when asked (the judge): each consult takes a slot from the rate budget first. */
+	callsLLM?: boolean;
 	advise(input: EngineInput): Promise<{ advice: Advice; call?: EngineCall }>;
 }
 
@@ -232,6 +239,8 @@ export interface RouterOptions {
 	sleep?: (ms: number) => Promise<void>;
 	/** List prices per model id (prices.json). A model without a price is never priced, so payback can't refuse it. */
 	prices?: PriceTable;
+	/** The request budget shared by every process using the same API key (ticket 08). Default: this process only. */
+	budget?: RateBudget;
 }
 
 export interface Router {
@@ -269,7 +278,8 @@ export function createRouter(opts: RouterOptions): Router {
 	let decisions = 0;
 	const decided: string[] = [];
 	const iso = (now: number) => new Date(now).toISOString();
-	const sent: number[] = []; // start times of requests in the last minute
+	const budget = opts.budget ?? memoryBudget();
+	let rateLimited = 0; // 429s in a row
 	const prices = opts.prices ?? {};
 	const cache: Record<string, ModelCacheState> = {}; // by policy model name
 	const callsByModel: Record<string, number> = {};
@@ -507,17 +517,24 @@ export function createRouter(opts: RouterOptions): Router {
 		return raised;
 	}
 
-	// Sliding one-minute window: if the window is full, wait until its oldest request leaves it.
-	function throttle(now: number): StepResult {
+	// The shared budget: a sliding one-minute window across every process on the key, plus any
+	// 429 back-off. If the window is full, wait until its oldest request leaves it.
+	async function throttle(now: number): Promise<StepResult> {
 		const rpm = policy?.requestsPerMinute ?? FALLBACK_RPM;
-		while (sent.length && sent[0] <= now - 60_000) sent.shift();
-		let wait = 0;
-		if (sent.length >= rpm) wait = sent[sent.length - rpm] + 60_000 - now;
-		sent.push(now + wait);
-		if (wait <= 0) return { commands: [], records: [] };
+		const slot = await budget.reserve(now, rpm);
+		if (slot.waitMs <= 0) return { commands: [], records: [] };
 		return {
-			commands: [{ type: "wait", ms: wait }],
-			records: [{ type: "rate_wait", ts: iso(now), ms: wait, rpm, inLastMinute: sent.length - 1 }],
+			commands: [{ type: "wait", ms: slot.waitMs }],
+			records: [
+				{
+					type: "rate_wait",
+					ts: iso(now),
+					ms: slot.waitMs,
+					rpm,
+					inLastMinute: slot.inWindow,
+					...(slot.blockedUntil !== null ? { backoffUntil: iso(slot.blockedUntil) } : {}),
+				},
+			],
 		};
 	}
 
@@ -565,10 +582,13 @@ export function createRouter(opts: RouterOptions): Router {
 		let engineCall: EngineCall | null = null;
 		const consulted = engine.consultedAt.includes(point) || lastAdvice === null;
 		if (consulted) {
-			// The engine may call an LLM: that call waits its turn under the same rate limit.
-			const t = throttle(now);
-			records.push(...t.records);
-			for (const c of t.commands) if (c.type === "wait") await sleep(c.ms);
+			// An engine that calls an LLM waits its turn under the same rate budget. The rules engine
+			// makes no request, so it takes no slot.
+			if (engine.callsLLM) {
+				const t = await throttle(now);
+				records.push(...t.records);
+				for (const c of t.commands) if (c.type === "wait") await sleep(c.ms);
+			}
 			const out = await engine.advise({ point, features: inputs, taskText, steps });
 			advice = out.advice;
 			engineCall = out.call ?? null;
@@ -677,7 +697,7 @@ export function createRouter(opts: RouterOptions): Router {
 		async handle(e: CoreEvent): Promise<StepResult> {
 			if (e.type === "before_request") {
 				if (pending && e.sent) pending.sent = e.sent;
-				const t = throttle(e.now);
+				const t = await throttle(e.now);
 				// A call's latency starts at its first request, once any rate-limit wait is over.
 				if (policy && callStart === null) {
 					const w = t.commands.find((x) => x.type === "wait");
@@ -705,6 +725,32 @@ export function createRouter(opts: RouterOptions): Router {
 			}
 
 			if (e.type === "route") return route(e.now, e.args);
+
+			if (e.type === "provider_response") {
+				// Kept even when routing is off or the policy failed: the rate limit always applies.
+				if (e.status !== 429) {
+					if (e.status >= 200 && e.status < 300) rateLimited = 0;
+					return { commands: [], records: [] };
+				}
+				rateLimited += 1;
+				const ms = backoffMs(rateLimited, e.retryAfterMs ?? null);
+				await budget.blockUntil(e.now + ms);
+				return {
+					commands: [],
+					records: [
+						{
+							type: "rate_limited",
+							ts: iso(e.now),
+							status: 429,
+							inARow: rateLimited,
+							backoffMs: ms,
+							retryAfterMs: e.retryAfterMs ?? null,
+							// Pi retries the request; the budget holds it (and every other process) until then.
+							until: iso(e.now + ms),
+						},
+					],
+				};
+			}
 
 			if (!policy) return { commands: [], records: [] };
 
@@ -748,6 +794,27 @@ export function createRouter(opts: RouterOptions): Router {
 				if (!on) return { commands: [], records: traced() ? records : [] };
 				const first = await decide(e.now, "task_start");
 				return { commands: first.commands, records: [...records, ...first.records] };
+			}
+
+			if (e.type === "turn_end" && e.stopReason === "error") {
+				// A failed attempt (a 429 after the provider's own retries, a dropped stream): Pi retries
+				// it. It is not a call: the decision for it stands for the retry, and nothing is counted
+				// but its usage, if any.
+				callStart = null;
+				if (e.served) addCost(e.served.id, e.usage);
+				return {
+					commands: [],
+					records: [
+						{
+							type: "call_failed",
+							ts: iso(e.now),
+							call: call + 1,
+							decision: pending?.id ?? null,
+							served: e.served?.id ?? null,
+							error: (e.errorMessage ?? "").slice(0, 300) || null,
+						},
+					],
+				};
 			}
 
 			if (e.type === "turn_end") {
