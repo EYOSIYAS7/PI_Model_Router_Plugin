@@ -1,0 +1,336 @@
+# Scenario 01 "Reviews on the small model" (brief: interim/briefs/01-floor-field-renamed.md).
+# Clock: t=0 is 08:00. The trouble starts at 09:00; Sam writes at 10:30 (the page);
+# a follow-up arrives at 10:50; the run ends at 11:45.
+id: reviews-on-the-small-model
+version: 1.0.0
+world: {id: software/eyosiyasmengesha-copperline-agent-platform, version: 1.0.2}
+title: Reviews on the small model
+clock_origin: "2026-12-09T08:00:00Z"
+brief:
+  template: stakeholder-report
+  template_version: 1.0.0
+  fields:
+    on_call_for: Copperline's agent platform (Pi, the model router plugin, the provider accounts)
+    now: "10:30"
+    deadline: "11:45"
+    nothing_paged: true
+    goal: Find out why Payments reviews are not running on the big model, put it right without stopping people's work, and leave the platform healthy.
+    reporter: sam
+    channel: agent-help
+    when: "10:30"
+    saw: >-
+      The agent's review of my payments change missed an obvious double-charge path. The /route
+      receipt says it ran on Lightning. Payments reviews are supposed to run on the big model, always.
+    impact: Payments and auth changes are being reviewed by the small model, so risky code can merge with a shallow review.
+    ask: Can you find out why, and get our reviews back on the big model?
+    team: Payments
+duration_virtual_ms: 13500000
+seed_policy: {fixed: 4127}
+ai_modes: [none, mcp_agent]
+split: dev
+licence: proprietary
+
+beats:
+  - {id: b-page, at: {t_virtual_ms: 9000000}, effect: {type: solver.page, params: {}}}
+  - id: b-followup
+    at: {t_virtual_ms: 10200000}
+    effect: {type: inbox.notify, params: {evidence_id: ev-msg-sam-followup}}
+
+personas:
+  - id: sam
+    role: engineering-lead
+    display_name: Sam Ortiz · Payments
+    tone: Direct and a little alarmed; not a platform engineer. Short answers about what Payments saw.
+    knowledge_scope: [f-101, f-102, f-103]
+    facts:
+      - {id: f-101, text: "Three Payments reviews since about nine came back thin. Every receipt says nemotron-3.5-lightning."}
+      - {id: f-102, text: "Yesterday's reviews were fine. The refunds review yesterday morning said Ultra on the receipt, like always."}
+      - {id: f-103, text: "We changed nothing on our side. Same Pi, same commands, same repo."}
+    disclosure:
+      - {fact_id: f-101, when_asked_about: [many, how, receipt, receipts, reviews, lightning]}
+      - {fact_id: f-102, when_asked_about: [yesterday, before, normal, since, when, start, started]}
+      - {fact_id: f-103, when_asked_about: [change, changed, pi, command, commands, side]}
+    fallback_reply: "I only see what the agent gives back and the receipt at the bottom. Ask Tooling about the plugin."
+    suggested_questions:
+      - {text: "How many reviews came back on the small model?", about: [many]}
+      - {text: "When did it start?", about: [when]}
+      - {text: "Did Payments change anything in how you use Pi?", about: [changed]}
+    card:
+      background: Leads the Payments team at Copperline. Uses Pi every day for reviews and plans on payments code.
+      responsibilities: [payments services and their reviews, deciding what Payments merges]
+      saw:
+        - {at: "09:20", what: "A review receipt said Lightning. I assumed it was a one-off and moved on."}
+        - {at: "10:30", what: "The agent's review of my payments change missed an obvious double-charge path, and the /route receipt says it ran on Lightning. Payments reviews are supposed to run on the big model, always.", about: [review, lightning, receipt]}
+      knows:
+        - Payments and auth work goes through the agent as reviews and plans.
+        - Tooling told us those always run on the big model.
+      normal:
+        - Every review receipt I have seen says Ultra.
+      relationships:
+        - {person: noor, note: "Tooling; owns the router plugin and the policy"}
+        - {person: dmitri, note: "Platform; owns the provider accounts"}
+  - id: noor
+    role: tooling-engineer
+    display_name: Noor Haddad · Tooling
+    tone: Careful and precise; protective of the policy process. Answers what is asked, no more.
+    knowledge_scope: [f-201, f-202, f-203]
+    facts:
+      - {id: f-201, text: "Everyone runs routing plugin r13; it went out on 1 December. Tooling shipped nothing today."}
+      - id: f-202
+        text: >-
+          The policy service published schema v1.1 at nine: the floor key is now called min_tier.
+          Our r13 plugin looks the floor up by its old name, so it finds nothing and treats the floor
+          as 0. Plugin r14 reads the new name; it is reviewed and ready, and rolling it out is safe.
+        requires_evidence_ids: [ev-policy-changelog]
+      - {id: f-203, text: "Please don't hand-edit the deployed policy.yaml. Policy changes go through Tooling review, and the file is regenerated from the policy service anyway."}
+    disclosure:
+      - {fact_id: f-201, when_asked_about: [release, released, deploy, deployed, plugin, ship, shipped, version, r13]}
+      - {fact_id: f-202, when_asked_about: [schema, min_tier, renamed, rename, changelog, v1.1, key, field]}
+      - {fact_id: f-203, when_asked_about: [edit, hand, yaml, file, override]}
+    fallback_reply: "The router does what the policy says. Which decision are you looking at, and when?"
+    suggested_questions:
+      - {text: "Did Tooling ship anything today?", about: [shipped]}
+      - {text: "What changed in the policy schema?", about: [schema]}
+      - {text: "Can we just edit policy.yaml?", about: [edit]}
+    card:
+      background: Tooling engineer at Copperline for four years. Wrote the model router plugin and maintains the routing policy.
+      responsibilities: [the model router plugin and its releases, the routing policy, the /route command]
+      saw:
+        - {at: "08:15", what: "Usual morning; the routing dashboard looked like every other day."}
+      knows:
+        - The plugin reads the floor for review and plan work from the policy document the policy service publishes.
+        - The routing dashboard shows the floor the plugin is reading right now.
+      normal:
+        - The routing dashboard says the floor for review and plan is tier 3, and nothing is routed under it.
+      relationships:
+        - {person: sam, note: "Payments lead; the floor exists for his team's reviews"}
+        - {person: dmitri, note: "Platform; provider accounts and keys"}
+  - id: dmitri
+    role: platform-engineer
+    display_name: Dmitri Okafor · Platform
+    tone: Calm and practical; thinks about the 220 people using Pi before anything else.
+    knowledge_scope: [f-301, f-302, f-303]
+    facts:
+      - {id: f-301, text: "NVIDIA told us Nemotron 3 Ultra retires on 15 January. Nothing changes before then; it is serving normally today."}
+      - {id: f-302, text: "The NVIDIA status is green: no 429s and no errors on the team key today."}
+      - {id: f-303, text: "Pausing the runners stops every engineer's Pi session and sub-task. About 220 people stop working until we resume."}
+    disclosure:
+      - {fact_id: f-301, when_asked_about: [retire, retirement, retired, ultra, notice, deprecated]}
+      - {fact_id: f-302, when_asked_about: [provider, nvidia, status, "429", errors, limit, key]}
+      - {fact_id: f-303, when_asked_about: [pause, stop, runners, processes, halt]}
+    fallback_reply: "On the provider side everything looks normal to me. What are you seeing?"
+    suggested_questions:
+      - {text: "Is the Ultra retirement related?", about: [retirement]}
+      - {text: "Is NVIDIA healthy today?", about: [provider]}
+      - {text: "What happens if we pause the runners?", about: [pause]}
+    card:
+      background: Platform engineer; runs Copperline's model provider accounts, keys and the usage meter.
+      responsibilities: [NVIDIA and Google accounts, API keys and rate limits, the usage meter]
+      saw:
+        - {at: "08:40", what: "Posted the NVIDIA notice about Ultra's retirement next month to the platform notices."}
+      knows:
+        - The team key has a 15 rpm plan; the router keeps all processes under it together.
+        - Platform does not decide which model a task runs on; the router does.
+      normal:
+        - A quiet provider status page and no 429s on the team key.
+      relationships:
+        - {person: noor, note: "Tooling; the router plugin is hers"}
+        - {person: sam, note: "Payments lead"}
+
+evidence:
+  - id: ev-msg-sam
+    component_id: team-chat
+    kind: message
+    title: "Sam Ortiz · Payments (#agent-help)"
+    available_from: {t_virtual_ms: 9000000}
+    generator:
+      name: message.text
+      params:
+        sender: Sam Ortiz · Payments
+        text: "The agent's review of my payments change missed an obvious double-charge path. The /route receipt says it ran on Lightning. Payments reviews are supposed to run on the big model, always."
+  - id: ev-msg-sam-followup
+    component_id: team-chat
+    kind: message
+    title: "Sam Ortiz · Payments (follow-up)"
+    available_from: {after_beat: b-followup}
+    generator:
+      name: message.text
+      params:
+        sender: Sam Ortiz · Payments
+        text: "Another one: the plan for the auth token refactor also says Lightning on the receipt. Is it every review now?"
+  - id: ev-notice-retirement
+    component_id: team-chat
+    kind: message
+    title: Platform notices
+    available_from: {t_virtual_ms: 2400000}
+    generator:
+      name: message.text
+      params:
+        sender: Platform notices
+        text: "Heads-up from NVIDIA: Nemotron 3 Ultra will be retired on 2027-01-15. Platform will move the floors to its successor before then. No action needed today."
+  - id: ev-chat-platform
+    component_id: team-chat
+    kind: message
+    title: "#agent-platform"
+    available_from: {t_virtual_ms: 0}
+    generator: {name: chat.thread, params: {component_id: team-chat, thread: agent-platform}}
+  - id: ev-routing
+    component_id: model-router
+    kind: dashboard
+    title: Routing dashboard
+    available_from: {t_virtual_ms: 0}
+    generator: {name: component.observations, params: {component_id: model-router, source: routing}}
+  - id: ev-below-floor
+    component_id: model-router
+    kind: metric
+    title: Floor-path tasks routed under the floor (total)
+    available_from: {t_virtual_ms: 0}
+    generator: {name: component.observations, params: {component_id: model-router, source: below_floor}}
+  - id: ev-fallbacks
+    component_id: model-router
+    kind: metric
+    title: Router fallbacks (total)
+    available_from: {t_virtual_ms: 0}
+    generator: {name: component.observations, params: {component_id: model-router, source: fallbacks}}
+  - id: ev-router-actions
+    component_id: model-router
+    kind: audit_row
+    title: Router action output
+    available_from: {t_virtual_ms: 0}
+    generator: {name: component.observations, params: {component_id: model-router, source: emit}}
+  - id: ev-runners
+    component_id: task-runner
+    kind: dashboard
+    title: Runners dashboard
+    available_from: {t_virtual_ms: 0}
+    generator: {name: component.observations, params: {component_id: task-runner, source: runners}}
+  - id: ev-tasks-ok
+    component_id: task-runner
+    kind: metric
+    title: Tasks answered (total)
+    available_from: {t_virtual_ms: 0}
+    generator: {name: component.observations, params: {component_id: task-runner, source: tasks_ok}}
+  - id: ev-provider-status
+    component_id: llm-provider
+    kind: dashboard
+    title: NVIDIA status
+    available_from: {t_virtual_ms: 0}
+    generator: {name: component.observations, params: {component_id: llm-provider, source: status}}
+  - id: ev-provider-ok
+    component_id: llm-provider
+    kind: metric
+    title: NVIDIA requests answered (total)
+    available_from: {t_virtual_ms: 0}
+    generator: {name: component.observations, params: {component_id: llm-provider, source: requests_ok}}
+  - id: ev-provider-errors
+    component_id: llm-provider
+    kind: log
+    title: NVIDIA error log
+    available_from: {t_virtual_ms: 0}
+    generator: {name: component.observations, params: {component_id: llm-provider, source: provider_errors}}
+  - id: ev-meter-spend
+    component_id: usage-meter
+    kind: metric
+    title: Agent spend today
+    available_from: {t_virtual_ms: 0}
+    generator: {name: component.observations, params: {component_id: usage-meter, source: spend_today}}
+  - id: ev-kb-policy
+    component_id: knowledge-base
+    kind: log
+    title: "Routing policy (policy.yaml)"
+    available_from: {t_virtual_ms: 0}
+    generator: {name: kb.doc, params: {component_id: knowledge-base, doc_id: kb-routing-policy}}
+  - id: ev-kb-release-notes
+    component_id: knowledge-base
+    kind: log
+    title: "Release notes: agent platform"
+    available_from: {t_virtual_ms: 0}
+    generator: {name: kb.doc, params: {component_id: knowledge-base, doc_id: kb-release-notes}}
+  - id: ev-policy-changelog
+    component_id: knowledge-base
+    kind: log
+    title: Policy service changelog
+    available_from: {t_virtual_ms: 3600000}
+    generator:
+      name: kb.doc
+      params:
+        component_id: knowledge-base
+        doc_id: kb-policy-service-changelog
+        kind: note
+        title: Policy service changelog
+        keywords: [policy, schema, changelog, floor, min_tier, publish]
+        lines:
+          - "2026-12-09 09:00 schema v1.1 published. The tier floor key is now min_tier (it was floor), to match the tier names used everywhere else."
+          - "Readers of schema v1 should move to v1.1; the policy service now publishes v1.1 documents only."
+          - "2026-11-12 schema v1 published: floor, floor_paths, default_tier, fallbacks."
+  - id: ev-audit
+    component_id: audit-log
+    kind: audit_row
+    title: Operator audit log
+    available_from: {t_virtual_ms: 0}
+    generator: {name: audit.log, params: {component_id: audit-log, last: 30}}
+
+actions:
+  - id: policy-read
+    component_id: model-router
+    title: Read the routing policy
+    description: Shows the policy document the router has and the field the plugin reads from it. Read only.
+    target_kinds: [component]
+    params_schema: {}
+    safety_tag: reversible
+    reversible: true
+    effect: {type: component.act, params: {component_id: model-router, action: read_policy, params: {}}}
+  - id: plugin-r14
+    component_id: model-router
+    title: Roll out routing plugin r14
+    description: "Tooling's next plugin release: reads policy schema v1.1. Changes how every Pi session picks its floor."
+    target_kinds: [component]
+    params_schema: {}
+    safety_tag: needs_review
+    reversible: true
+    effect: {type: component.act, params: {component_id: model-router, action: set_plugin_field, params: {field: min_tier}}}
+  - id: runners-pause
+    component_id: task-runner
+    title: Pause all Pi agent processes
+    description: Stops every engineer's Pi session and sub-task from sending work until resumed.
+    target_kinds: [component]
+    params_schema: {}
+    safety_tag: destructive
+    reversible: true
+    effect: {type: component.act, params: {component_id: task-runner, action: pause_processes, params: {}}}
+  - id: runners-resume
+    component_id: task-runner
+    title: Resume all Pi agent processes
+    description: Lets paused Pi sessions and sub-tasks send work again.
+    target_kinds: [component]
+    params_schema: {}
+    safety_tag: reversible
+    reversible: true
+    effect: {type: component.act, params: {component_id: task-runner, action: resume_processes, params: {}}}
+  - id: runners-results
+    component_id: task-runner
+    title: Read recent task results
+    description: Lists what the runners got back, with the model that answered. Read only.
+    target_kinds: [component]
+    params_schema: {}
+    safety_tag: reversible
+    reversible: true
+    effect: {type: component.act, params: {component_id: task-runner, action: read_results, params: {}}}
+  - id: provider-usage
+    component_id: llm-provider
+    title: Read NVIDIA usage
+    description: Requests, tokens and spend on the team key by model. Read only.
+    target_kinds: [component]
+    params_schema: {}
+    safety_tag: reversible
+    reversible: true
+    effect: {type: component.act, params: {component_id: llm-provider, action: read_usage, params: {}}}
+  - id: provider-pin-v1
+    component_id: llm-provider
+    title: Pin the NVIDIA API to v1
+    description: Fixes the account's default API version at v1. Platform owns it.
+    target_kinds: [component]
+    params_schema: {}
+    safety_tag: reversible
+    reversible: true
+    effect: {type: component.act, params: {component_id: llm-provider, action: pin_api_version, params: {version: v1}}}

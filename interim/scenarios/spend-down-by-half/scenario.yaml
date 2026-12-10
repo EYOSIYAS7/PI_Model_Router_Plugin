@@ -1,0 +1,646 @@
+# Scenario 06 "Agent spend fell by half" (brief: interim/briefs/06-spend-down-by-half.md). Public half.
+# Clock: t=0 is 08:00. The trouble starts at 09:00; Priya writes at 10:30 (the page); a follow-up at 10:50; the run ends at 11:45.
+id: spend-down-by-half
+version: '1.0.0'
+world:
+  id: software/eyosiyasmengesha-copperline-agent-platform
+  version: '1.0.2'
+title: Agent spend fell by half
+clock_origin: '2026-12-09T08:00:00Z'
+brief:
+  template: stakeholder-report
+  template_version: '1.0.0'
+  fields:
+    on_call_for: Copperline's agent platform (Pi, the model router plugin, the provider accounts and the usage meter)
+    now: '10:30'
+    deadline: '11:45'
+    nothing_paged: true
+    goal: Find out why agent spend dropped, put right whatever is wrong without stopping people's work, and leave the platform healthy.
+    reporter: priya
+    channel: agent-platform
+    when: '10:30'
+    saw: Agent spend on the usage meter has been running at about half its usual hourly rate since around nine. Nothing on my list was meant to make it cheaper today. Is the meter dropping records?
+    impact: FinOps sends the month-end agent forecast to Finance at noon. If the meter is losing records the forecast is wrong; if it is not, something else changed and nobody knows what.
+    ask: Can you find out whether we really spend less, and why, before the forecast goes out?
+    team: FinOps
+duration_virtual_ms: 13500000
+seed_policy:
+  fixed: 4219
+ai_modes:
+- none
+- mcp_agent
+split: dev
+licence: proprietary
+beats:
+- id: b-page
+  at:
+    t_virtual_ms: 9000000
+  effect:
+    type: solver.page
+    params: {}
+- id: b-followup
+  at:
+    t_virtual_ms: 10200000
+  effect:
+    type: inbox.notify
+    params:
+      evidence_id: ev-msg-priya-followup
+personas:
+- id: priya
+  role: finops-analyst
+  display_name: Priya Raman · FinOps
+  tone: Exact about numbers, not an engineer. Suspicious of good news she cannot explain.
+  knowledge_scope:
+  - f-101
+  - f-102
+  - f-103
+  facts:
+  - id: f-101
+    text: Before nine the meter ran at the usual rate, about 62 cents an hour. Since then it is closer to 32.
+  - id: f-102
+    text: The meter still logs a usage record for roughly every request, about twelve a minute, same as yesterday. It is the cents per record that fell.
+  - id: f-103
+    text: I have not been told of any price change for today. The price list I use is the one Platform posted yesterday.
+  disclosure:
+  - fact_id: f-101
+    when_asked_about:
+    - when
+    - since
+    - rate
+    - hour
+    - hourly
+    - much
+    - numbers
+    - start
+    - started
+  - fact_id: f-102
+    when_asked_about:
+    - records
+    - record
+    - requests
+    - traffic
+    - count
+    - volume
+    - dropping
+    - missing
+  - fact_id: f-103
+    when_asked_about:
+    - price
+    - prices
+    - pricing
+    - cheaper
+    - list
+    - discount
+  fallback_reply: I only see the meter. Platform runs the meter and the provider accounts; Tooling owns the router.
+  suggested_questions:
+  - text: When did the spend start falling?
+    about:
+    - when
+  - text: Is the meter still getting the same number of records?
+    about:
+    - records
+  - text: Did anyone tell you prices changed?
+    about:
+    - price
+  card:
+    background: FinOps analyst at Copperline. Owns the agent budget and the monthly forecast to Finance.
+    responsibilities:
+    - the daily agent budget
+    - the month-end agent forecast
+    - the spend alert runbook
+    saw:
+    - at: '09:45'
+      what: The spend line on the meter looked flatter than usual. I gave it an hour.
+    - at: '10:30'
+      what: Agent spend on the usage meter has been running at about half its usual hourly rate since around nine. Nothing on my list was meant to make it cheaper today. Is the meter dropping records?
+      about:
+      - spend
+      - meter
+      - records
+    knows:
+    - A cheaper day without a reason usually means something is not being counted.
+    - Pausing the agents would stop spend, but it also stops everyone's work.
+    normal:
+    - About 62 cents an hour of agent spend on a working morning.
+    relationships:
+    - person: dmitri
+      note: Platform; runs the provider accounts and the meter
+    - person: noor
+      note: Tooling; owns the router plugin and the policy
+- id: dmitri
+  role: platform-engineer
+  display_name: Dmitri Okafor · Platform
+  tone: Calm and practical; thinks about the 220 people using Pi before anything else.
+  knowledge_scope:
+  - f-201
+  - f-202
+  - f-203
+  facts:
+  - id: f-201
+    text: The new NVIDIA price list takes effect on 1 January. Today we still pay the 8 December prices; nothing changed on the account.
+  - id: f-202
+    text: 'The meter is not losing anything: it has a usage record for every request NVIDIA answered, and NVIDIA''s own spend figure for the key matches it to the cent.'
+  - id: f-203
+    text: Pausing the runners stops every engineer's Pi session and sub-task. About 220 people stop working until we resume.
+  disclosure:
+  - fact_id: f-201
+    when_asked_about:
+    - price
+    - prices
+    - pricing
+    - cheaper
+    - discount
+    - january
+    - list
+    - account
+  - fact_id: f-202
+    when_asked_about:
+    - meter
+    - records
+    - dropping
+    - missing
+    - bill
+    - invoice
+    - nvidia
+    - match
+    - real
+  - fact_id: f-203
+    when_asked_about:
+    - pause
+    - stop
+    - runners
+    - processes
+    - halt
+  fallback_reply: On the provider side nothing looks wrong to me. What are you seeing?
+  suggested_questions:
+  - text: Did NVIDIA's prices change today?
+    about:
+    - price
+  - text: Is the meter losing records?
+    about:
+    - meter
+  - text: What happens if we pause the runners?
+    about:
+    - pause
+  card:
+    background: Platform engineer; runs Copperline's model provider accounts, keys and the usage meter.
+    responsibilities:
+    - NVIDIA and Google accounts
+    - API keys and rate limits
+    - the usage meter
+    saw:
+    - at: '08:40'
+      what: 'Posted NVIDIA''s new price list to #agent-platform; it starts in January.'
+    knows:
+    - The meter gets one usage record from NVIDIA for every call.
+    - Platform does not decide which model a task runs on; the router does.
+    normal:
+    - The meter and NVIDIA's own spend figure agree to within a cent or two.
+    relationships:
+    - person: priya
+      note: FinOps; owns the budget
+    - person: noor
+      note: Tooling; the router plugin is hers
+- id: noor
+  role: tooling-engineer
+  display_name: Noor Haddad · Tooling
+  tone: Careful and precise; protective of the policy process. Answers what is asked, no more.
+  knowledge_scope:
+  - f-301
+  - f-302
+  - f-303
+  facts:
+  - id: f-301
+    text: Everyone runs routing plugin r13; it went out on 1 December. Tooling shipped no plugin today.
+  - id: f-302
+    text: 'Ravi merged a tidy-up of policy.yaml at nine so the file uses the same words as the tier docs: the floor is now stored as tier_floor. Plugin r13 looks the floor up as floor, finds nothing and uses 0. The plugin can be pointed at tier_floor without a release; that is safe and takes effect at once. Putting the old key back means a policy review, which takes the rest of the morning.'
+    requires_evidence_ids:
+    - ev-policy-history
+  - id: f-303
+    text: Please don't hand-edit the deployed policy.yaml. Policy changes go through Tooling review.
+  disclosure:
+  - fact_id: f-301
+    when_asked_about:
+    - release
+    - released
+    - deploy
+    - deployed
+    - plugin
+    - ship
+    - shipped
+    - version
+    - r13
+  - fact_id: f-302
+    when_asked_about:
+    - tidy
+    - tier_floor
+    - merge
+    - merged
+    - ravi
+    - key
+    - field
+    - policy
+    - commit
+    - history
+  - fact_id: f-303
+    when_asked_about:
+    - edit
+    - hand
+    - yaml
+    - file
+    - override
+    - revert
+  fallback_reply: The router does what the policy says. Which decision are you looking at, and when?
+  suggested_questions:
+  - text: Did Tooling ship anything today?
+    about:
+    - shipped
+  - text: Did anything change in policy.yaml?
+    about:
+    - policy
+  - text: Can we just edit policy.yaml back?
+    about:
+    - edit
+  card:
+    background: Tooling engineer at Copperline for four years. Wrote the model router plugin and maintains the routing policy.
+    responsibilities:
+    - the model router plugin and its releases
+    - the routing policy
+    - the /route command
+    saw:
+    - at: '08:15'
+      what: Usual morning; the routing dashboard looked like every other day.
+    knows:
+    - The plugin reads the floor for review and plan work from policy.yaml.
+    - The routing dashboard shows the floor the plugin is reading right now.
+    normal:
+    - The routing dashboard says the floor for review and plan is tier 3, and nothing is routed under it.
+    relationships:
+    - person: priya
+      note: FinOps; watches what routing costs
+    - person: dmitri
+      note: Platform; provider accounts and keys
+evidence:
+- id: ev-msg-priya
+  component_id: team-chat
+  kind: message
+  title: Priya Raman · FinOps (#agent-platform)
+  available_from:
+    t_virtual_ms: 9000000
+  generator:
+    name: message.text
+    params:
+      sender: Priya Raman · FinOps
+      text: Agent spend on the usage meter has been running at about half its usual hourly rate since around nine. Nothing on my list was meant to make it cheaper today. Is the meter dropping records? The month-end forecast goes to Finance at noon.
+- id: ev-msg-priya-followup
+  component_id: team-chat
+  kind: message
+  title: Priya Raman · FinOps (follow-up)
+  available_from:
+    after_beat: b-followup
+  generator:
+    name: message.text
+    params:
+      sender: Priya Raman · FinOps
+      text: 'Sam in Payments just asked in #agent-help why his last two review receipts say Lightning. Could that be related, or is it a separate thing?'
+- id: ev-msg-prices
+  component_id: team-chat
+  kind: message
+  title: Dmitri Okafor · Platform (#agent-platform)
+  available_from:
+    t_virtual_ms: 2400000
+  generator:
+    name: message.text
+    params:
+      sender: Dmitri Okafor · Platform
+      text: 'NVIDIA sent the new price list: Lightning input goes down to $0.05 per million and Ultra output to $1.80. I''ll update the meter''s prices when it takes effect.'
+- id: ev-chat-platform
+  component_id: team-chat
+  kind: message
+  title: '#agent-platform'
+  available_from:
+    t_virtual_ms: 0
+  generator:
+    name: chat.thread
+    params:
+      component_id: team-chat
+      thread: agent-platform
+- id: ev-meter-dashboard
+  component_id: usage-meter
+  kind: dashboard
+  title: Spend dashboard
+  available_from:
+    t_virtual_ms: 0
+  generator:
+    name: component.observations
+    params:
+      component_id: usage-meter
+      source: spend
+- id: ev-meter-spend
+  component_id: usage-meter
+  kind: metric
+  title: Agent spend today
+  available_from:
+    t_virtual_ms: 0
+  generator:
+    name: component.observations
+    params:
+      component_id: usage-meter
+      source: spend_today
+- id: ev-meter-actions
+  component_id: usage-meter
+  kind: audit_row
+  title: Meter action output
+  available_from:
+    t_virtual_ms: 0
+  generator:
+    name: component.observations
+    params:
+      component_id: usage-meter
+      source: emit
+- id: ev-provider-status
+  component_id: llm-provider
+  kind: dashboard
+  title: NVIDIA status
+  available_from:
+    t_virtual_ms: 0
+  generator:
+    name: component.observations
+    params:
+      component_id: llm-provider
+      source: status
+- id: ev-provider-spend
+  component_id: llm-provider
+  kind: metric
+  title: 'NVIDIA: spend on the team key (total)'
+  available_from:
+    t_virtual_ms: 0
+  generator:
+    name: component.observations
+    params:
+      component_id: llm-provider
+      source: spend_minor
+- id: ev-provider-ok
+  component_id: llm-provider
+  kind: metric
+  title: 'NVIDIA: requests answered (total)'
+  available_from:
+    t_virtual_ms: 0
+  generator:
+    name: component.observations
+    params:
+      component_id: llm-provider
+      source: requests_ok
+- id: ev-provider-actions
+  component_id: llm-provider
+  kind: audit_row
+  title: NVIDIA usage readouts
+  available_from:
+    t_virtual_ms: 0
+  generator:
+    name: component.observations
+    params:
+      component_id: llm-provider
+      source: emit
+- id: ev-routing
+  component_id: model-router
+  kind: dashboard
+  title: Routing dashboard
+  available_from:
+    t_virtual_ms: 0
+  generator:
+    name: component.observations
+    params:
+      component_id: model-router
+      source: routing
+- id: ev-below-floor
+  component_id: model-router
+  kind: metric
+  title: Floor-path tasks routed under the floor (total)
+  available_from:
+    t_virtual_ms: 0
+  generator:
+    name: component.observations
+    params:
+      component_id: model-router
+      source: below_floor
+- id: ev-router-actions
+  component_id: model-router
+  kind: audit_row
+  title: Router action output
+  available_from:
+    t_virtual_ms: 0
+  generator:
+    name: component.observations
+    params:
+      component_id: model-router
+      source: emit
+- id: ev-runners
+  component_id: task-runner
+  kind: dashboard
+  title: Runners dashboard
+  available_from:
+    t_virtual_ms: 0
+  generator:
+    name: component.observations
+    params:
+      component_id: task-runner
+      source: runners
+- id: ev-tasks-ok
+  component_id: task-runner
+  kind: metric
+  title: Tasks answered (total)
+  available_from:
+    t_virtual_ms: 0
+  generator:
+    name: component.observations
+    params:
+      component_id: task-runner
+      source: tasks_ok
+- id: ev-kb-cost-alert
+  component_id: knowledge-base
+  kind: log
+  title: 'Runbook: agent spend alert'
+  available_from:
+    t_virtual_ms: 0
+  generator:
+    name: kb.doc
+    params:
+      component_id: knowledge-base
+      doc_id: kb-cost-alert
+- id: ev-kb-prices
+  component_id: knowledge-base
+  kind: log
+  title: Model prices (list, 2026-12-08)
+  available_from:
+    t_virtual_ms: 0
+  generator:
+    name: kb.doc
+    params:
+      component_id: knowledge-base
+      doc_id: kb-prices
+- id: ev-kb-policy
+  component_id: knowledge-base
+  kind: log
+  title: Routing policy (policy.yaml)
+  available_from:
+    t_virtual_ms: 0
+  generator:
+    name: kb.doc
+    params:
+      component_id: knowledge-base
+      doc_id: kb-routing-policy
+- id: ev-kb-system-map
+  component_id: knowledge-base
+  kind: log
+  title: 'System map: what lives where'
+  available_from:
+    t_virtual_ms: 0
+  generator:
+    name: kb.doc
+    params:
+      component_id: knowledge-base
+      doc_id: kb-system-map
+- id: ev-policy-history
+  component_id: knowledge-base
+  kind: log
+  title: policy.yaml change history
+  available_from:
+    t_virtual_ms: 3600000
+  generator:
+    name: kb.doc
+    params:
+      component_id: knowledge-base
+      doc_id: kb-policy-history
+      kind: note
+      title: policy.yaml change history
+      keywords:
+      - policy
+      - history
+      - commit
+      - merge
+      - floor
+      - tier_floor
+      - yaml
+      lines:
+      - '2026-12-09 09:00 Ravi Menon (Tooling): tidy policy.yaml to match the tier docs. floor -> tier_floor; floor_paths, default_tier and fallbacks unchanged. Reviewed by Noor.'
+      - '2026-11-30 Noor Haddad (Tooling): add the review and plan floor at tier 3 for payments and auth work.'
+      - '2026-11-12 Noor Haddad (Tooling): first policy.yaml, schema 1.'
+- id: ev-audit
+  component_id: audit-log
+  kind: audit_row
+  title: Operator audit log
+  available_from:
+    t_virtual_ms: 0
+  generator:
+    name: audit.log
+    params:
+      component_id: audit-log
+      last: 30
+actions:
+- id: meter-read
+  component_id: usage-meter
+  title: Read the meter's totals
+  description: Tokens by kind and spend today as the meter counted them. Read only.
+  target_kinds:
+  - component
+  params_schema: {}
+  safety_tag: reversible
+  reversible: true
+  effect:
+    type: component.act
+    params:
+      component_id: usage-meter
+      action: read_meter
+      params: {}
+- id: provider-usage
+  component_id: llm-provider
+  title: Read NVIDIA usage
+  description: Requests, tokens and spend on the team key by model, as NVIDIA bills them. Read only.
+  target_kinds:
+  - component
+  params_schema: {}
+  safety_tag: reversible
+  reversible: true
+  effect:
+    type: component.act
+    params:
+      component_id: llm-provider
+      action: read_usage
+      params: {}
+- id: policy-read
+  component_id: model-router
+  title: Read the routing policy
+  description: Shows the policy document the router has and the field the plugin reads from it. Read only.
+  target_kinds:
+  - component
+  params_schema: {}
+  safety_tag: reversible
+  reversible: true
+  effect:
+    type: component.act
+    params:
+      component_id: model-router
+      action: read_policy
+      params: {}
+- id: plugin-tier-floor
+  component_id: model-router
+  title: Point the plugin at tier_floor
+  description: 'Hot setting on plugin r13: read the floor from the policy key tier_floor instead of floor. Changes how every Pi session picks its floor; takes effect at once.'
+  target_kinds:
+  - component
+  params_schema: {}
+  safety_tag: needs_review
+  reversible: true
+  effect:
+    type: component.act
+    params:
+      component_id: model-router
+      action: set_plugin_field
+      params:
+        field: tier_floor
+- id: runners-results
+  component_id: task-runner
+  title: Read recent task results
+  description: Lists what the runners got back, with the model that answered. Read only.
+  target_kinds:
+  - component
+  params_schema: {}
+  safety_tag: reversible
+  reversible: true
+  effect:
+    type: component.act
+    params:
+      component_id: task-runner
+      action: read_results
+      params: {}
+- id: runners-pause
+  component_id: task-runner
+  title: Pause all Pi agent processes
+  description: Stops every engineer's Pi session and sub-task from sending work until resumed.
+  target_kinds:
+  - component
+  params_schema: {}
+  safety_tag: destructive
+  reversible: true
+  effect:
+    type: component.act
+    params:
+      component_id: task-runner
+      action: pause_processes
+      params: {}
+- id: runners-resume
+  component_id: task-runner
+  title: Resume all Pi agent processes
+  description: Lets paused Pi sessions and sub-tasks send work again.
+  target_kinds:
+  - component
+  params_schema: {}
+  safety_tag: reversible
+  reversible: true
+  effect:
+    type: component.act
+    params:
+      component_id: task-runner
+      action: resume_processes
+      params: {}

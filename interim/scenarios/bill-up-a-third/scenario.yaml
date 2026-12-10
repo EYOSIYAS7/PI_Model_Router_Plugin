@@ -1,0 +1,328 @@
+# Scenario 04 "The meter says we spend a third more" (brief: interim/briefs/04-*.md).
+# Clock: t=0 is 08:00. The trouble starts at 09:00; Priya writes at 10:30 (the page);
+# a follow-up arrives at 10:50; the run ends at 11:45.
+id: bill-up-a-third
+version: 1.0.0
+world: {id: software/eyosiyasmengesha-copperline-agent-platform, version: 1.0.2}
+title: The meter says we spend a third more
+clock_origin: "2026-12-09T08:00:00Z"
+brief:
+  template: stakeholder-report
+  template_version: 1.0.0
+  fields:
+    on_call_for: Copperline's agent platform (Pi, the model router plugin, the provider accounts and the usage meter)
+    now: "10:30"
+    deadline: "11:45"
+    nothing_paged: true
+    goal: Find out why agent spend on the meter jumped, put it right without stopping people's work, and leave the platform healthy.
+    reporter: priya
+    channel: agent-platform
+    when: "10:30"
+    saw: >-
+      Agent spend on the usage meter has been running about a third above its usual hourly rate since
+      around nine. Did someone turn routing off, or did the router start sending everything to Ultra?
+    impact: FinOps sends the month-end agent forecast to Finance at noon, and today's line would push it over plan.
+    ask: Can you find out what changed and whether we really spend more, and fix it before the forecast goes out?
+    team: FinOps
+duration_virtual_ms: 13500000
+seed_policy: {fixed: 5309}
+ai_modes: [none, mcp_agent]
+split: dev
+licence: proprietary
+
+beats:
+  - {id: b-page, at: {t_virtual_ms: 9000000}, effect: {type: solver.page, params: {}}}
+  - id: b-followup
+    at: {t_virtual_ms: 10200000}
+    effect: {type: inbox.notify, params: {evidence_id: ev-msg-priya-followup}}
+
+personas:
+  - id: priya
+    role: finops-analyst
+    display_name: Priya Raman · FinOps
+    tone: Exact about numbers, not an engineer. Wants to know whether the money is real.
+    knowledge_scope: [f-101, f-102, f-103]
+    facts:
+      - {id: f-101, text: "The meter's spend line bends upward at about nine. Before nine it ran at the usual rate, about 63 cents an hour; since then it is closer to 84."}
+      - {id: f-102, text: "Yesterday closed under budget, with the usual cached share of about 70%."}
+      - {id: f-103, text: "I have not seen NVIDIA's own invoice figure for today; I only look at our meter."}
+    disclosure:
+      - {fact_id: f-101, when_asked_about: [when, since, rate, hour, hourly, much, numbers, start, started]}
+      - {fact_id: f-102, when_asked_about: [yesterday, normal, usual, before, cached, budget]}
+      - {fact_id: f-103, when_asked_about: [invoice, bill, nvidia, provider, real, actual]}
+    fallback_reply: "I only see the meter's numbers. Platform runs the meter and the provider accounts; Tooling owns the router."
+    suggested_questions:
+      - {text: "When did the spend start rising?", about: [when]}
+      - {text: "What does a normal day look like?", about: [normal]}
+      - {text: "Have you compared it with NVIDIA's own bill?", about: [invoice]}
+    card:
+      background: FinOps analyst at Copperline. Owns the agent budget and the monthly forecast to Finance.
+      responsibilities: [the daily agent budget, the month-end agent forecast, the spend alert runbook]
+      saw:
+        - {at: "09:40", what: "The spend line on the meter looked steeper than usual. I gave it an hour to settle."}
+        - {at: "10:30", what: "Agent spend on the usage meter has been running about a third above its usual hourly rate since around nine. I asked whether someone turned routing off or the router started sending everything to Ultra.", about: [spend, meter, routing, ultra]}
+      knows:
+        - The meter prices cached input at 40% of the input price, so the cached share matters a lot to our bill.
+        - Pausing the agents would stop spend, but it also stops everyone's work.
+      normal:
+        - About 63 cents an hour of agent spend on a working morning, with about 70% of input cached.
+      relationships:
+        - {person: dmitri, note: "Platform; runs the provider accounts and the meter"}
+        - {person: noor, note: "Tooling; owns the router plugin"}
+  - id: dmitri
+    role: platform-engineer
+    display_name: Dmitri Okafor · Platform
+    tone: Calm and practical; thinks about the 220 people using Pi before anything else.
+    knowledge_scope: [f-201, f-202, f-203]
+    facts:
+      - {id: f-201, text: "We changed nothing on the NVIDIA account or on the meter this week. Same key, same plan, 15 rpm."}
+      - id: f-202
+        text: >-
+          The cached-token count in NVIDIA's usage object is not in their documentation; we found it in our own
+          probe, and the meter reads it by its v1 name, cached_tokens. In API v2 the same count is called
+          cache_read_tokens. If the account answers in v2, the meter sees no cached tokens and prices all input at
+          the full rate. Pinning the account to v1 is safe: Pi and the router read either format.
+        requires_evidence_ids: [ev-provider-status]
+      - {id: f-203, text: "Pausing the runners stops every engineer's Pi session and sub-task. About 220 people stop working until we resume."}
+    disclosure:
+      - {fact_id: f-201, when_asked_about: [change, changed, account, key, plan, meter, deploy]}
+      - {fact_id: f-202, when_asked_about: [v2, version, field, fields, cached_tokens, cache_read_tokens, usage, pin, documented]}
+      - {fact_id: f-203, when_asked_about: [pause, stop, runners, processes, halt]}
+    fallback_reply: "On the provider side nothing looks wrong to me. What are you seeing?"
+    suggested_questions:
+      - {text: "Did Platform change anything on the account or the meter?", about: [changed]}
+      - {text: "How does the meter know which input was cached?", about: [usage]}
+      - {text: "What happens if we pause the runners?", about: [pause]}
+    card:
+      background: Platform engineer; runs Copperline's model provider accounts, keys and the usage meter.
+      responsibilities: [NVIDIA and Google accounts, API keys and rate limits, the usage meter]
+      saw:
+        - {at: "08:00", what: "NVIDIA's status page was green and the team key at the usual 15 rpm."}
+      knows:
+        - The meter gets one usage record from NVIDIA for every call.
+        - Platform does not decide which model a task runs on; the router does.
+      normal:
+        - The meter and NVIDIA's own spend figure agree to within a cent or two.
+      relationships:
+        - {person: priya, note: "FinOps; owns the budget"}
+        - {person: noor, note: "Tooling; the router plugin is hers"}
+  - id: noor
+    role: tooling-engineer
+    display_name: Noor Haddad · Tooling
+    tone: Careful and precise. Answers what is asked, no more.
+    knowledge_scope: [f-301, f-302]
+    facts:
+      - {id: f-301, text: "Tooling shipped nothing today; everyone runs routing plugin r13, and /route is on for every team."}
+      - {id: f-302, text: "The routing dashboard shows the floor at tier 3 for review and plan and nothing routed under it. The router is choosing models the way it did yesterday."}
+    disclosure:
+      - {fact_id: f-301, when_asked_about: [release, shipped, ship, deploy, plugin, "off", switched, turned]}
+      - {fact_id: f-302, when_asked_about: [ultra, router, routing, tier, mix, floor, models]}
+    fallback_reply: "The router picks a model per call under the policy. Which decision are you looking at?"
+    suggested_questions:
+      - {text: "Did Tooling ship anything today?", about: [shipped]}
+      - {text: "Is the router sending more work to Ultra?", about: [ultra]}
+    card:
+      background: Tooling engineer; wrote the model router plugin and maintains the routing policy.
+      responsibilities: [the model router plugin and its releases, the routing policy, the /route command]
+      saw:
+        - {at: "08:15", what: "Usual morning on the routing dashboard."}
+      knows:
+        - The router never sees prices; it picks a tier per call from the policy.
+      normal:
+        - About 30% of calls go to Ultra (review and plan), the rest to Lightning.
+      relationships:
+        - {person: priya, note: "FinOps"}
+        - {person: dmitri, note: "Platform; provider accounts and the meter"}
+
+evidence:
+  - id: ev-msg-priya
+    component_id: team-chat
+    kind: message
+    title: "Priya Raman · FinOps (#agent-platform)"
+    available_from: {t_virtual_ms: 9000000}
+    generator:
+      name: message.text
+      params:
+        sender: Priya Raman · FinOps
+        text: "Agent spend on the usage meter has been running about a third above its usual hourly rate since around nine. Did someone turn routing off, or did the router start sending everything to Ultra? The month-end forecast goes to Finance at noon."
+  - id: ev-msg-priya-followup
+    component_id: team-chat
+    kind: message
+    title: "Priya Raman · FinOps (follow-up)"
+    available_from: {after_beat: b-followup}
+    generator:
+      name: message.text
+      params:
+        sender: Priya Raman · FinOps
+        text: "Still climbing at the same slope. If we can't explain it by 11:45 I'll have to put the higher number in the forecast."
+  - id: ev-msg-batch
+    component_id: team-chat
+    kind: message
+    title: "Leila Haddou · Data (#agent-help)"
+    available_from: {t_virtual_ms: 2700000}
+    generator:
+      name: message.text
+      params:
+        sender: Leila Haddou · Data
+        text: "Heads-up: Data is starting the warehouse migration this morning, so expect a lot of plan tasks from us through Pi today."
+  - id: ev-chat-platform
+    component_id: team-chat
+    kind: message
+    title: "#agent-platform"
+    available_from: {t_virtual_ms: 0}
+    generator: {name: chat.thread, params: {component_id: team-chat, thread: agent-platform}}
+  - id: ev-meter-dashboard
+    component_id: usage-meter
+    kind: dashboard
+    title: Spend dashboard (usage meter)
+    available_from: {t_virtual_ms: 0}
+    generator: {name: component.observations, params: {component_id: usage-meter, source: spend}}
+  - id: ev-meter-spend
+    component_id: usage-meter
+    kind: metric
+    title: Agent spend today, metered (cents)
+    available_from: {t_virtual_ms: 0}
+    generator: {name: component.observations, params: {component_id: usage-meter, source: spend_today}}
+  - id: ev-meter-actions
+    component_id: usage-meter
+    kind: audit_row
+    title: Usage meter action output
+    available_from: {t_virtual_ms: 0}
+    generator: {name: component.observations, params: {component_id: usage-meter, source: emit}}
+  - id: ev-provider-status
+    component_id: llm-provider
+    kind: dashboard
+    title: NVIDIA status
+    available_from: {t_virtual_ms: 0}
+    generator: {name: component.observations, params: {component_id: llm-provider, source: status}}
+  - id: ev-provider-spend
+    component_id: llm-provider
+    kind: metric
+    title: NVIDIA spend so far, provider side (cents)
+    available_from: {t_virtual_ms: 0}
+    generator: {name: component.observations, params: {component_id: llm-provider, source: spend_minor}}
+  - id: ev-provider-ok
+    component_id: llm-provider
+    kind: metric
+    title: NVIDIA requests answered (total)
+    available_from: {t_virtual_ms: 0}
+    generator: {name: component.observations, params: {component_id: llm-provider, source: requests_ok}}
+  - id: ev-provider-actions
+    component_id: llm-provider
+    kind: audit_row
+    title: NVIDIA account output
+    available_from: {t_virtual_ms: 0}
+    generator: {name: component.observations, params: {component_id: llm-provider, source: emit}}
+  - id: ev-routing
+    component_id: model-router
+    kind: dashboard
+    title: Routing dashboard
+    available_from: {t_virtual_ms: 0}
+    generator: {name: component.observations, params: {component_id: model-router, source: routing}}
+  - id: ev-below-floor
+    component_id: model-router
+    kind: metric
+    title: Floor-path tasks routed under the floor (total)
+    available_from: {t_virtual_ms: 0}
+    generator: {name: component.observations, params: {component_id: model-router, source: below_floor}}
+  - id: ev-runners
+    component_id: task-runner
+    kind: dashboard
+    title: Runners dashboard
+    available_from: {t_virtual_ms: 0}
+    generator: {name: component.observations, params: {component_id: task-runner, source: runners}}
+  - id: ev-tasks-ok
+    component_id: task-runner
+    kind: metric
+    title: Tasks answered (total)
+    available_from: {t_virtual_ms: 0}
+    generator: {name: component.observations, params: {component_id: task-runner, source: tasks_ok}}
+  - id: ev-kb-cost-alert
+    component_id: knowledge-base
+    kind: log
+    title: "Runbook: agent spend alert"
+    available_from: {t_virtual_ms: 0}
+    generator: {name: kb.doc, params: {component_id: knowledge-base, doc_id: kb-cost-alert}}
+  - id: ev-kb-prices
+    component_id: knowledge-base
+    kind: log
+    title: "Model prices (list, 2026-12-08)"
+    available_from: {t_virtual_ms: 0}
+    generator: {name: kb.doc, params: {component_id: knowledge-base, doc_id: kb-prices}}
+  - id: ev-kb-system-map
+    component_id: knowledge-base
+    kind: log
+    title: "System map: what lives where"
+    available_from: {t_virtual_ms: 0}
+    generator: {name: kb.doc, params: {component_id: knowledge-base, doc_id: kb-system-map}}
+  - id: ev-audit
+    component_id: audit-log
+    kind: audit_row
+    title: Operator audit log
+    available_from: {t_virtual_ms: 0}
+    generator: {name: audit.log, params: {component_id: audit-log, last: 30}}
+
+actions:
+  - id: meter-read
+    component_id: usage-meter
+    title: Read the meter's totals
+    description: Tokens by kind and spend today as the meter counted them, and the usage field it reads cached tokens from. Read only.
+    target_kinds: [component]
+    params_schema: {}
+    safety_tag: reversible
+    reversible: true
+    effect: {type: component.act, params: {component_id: usage-meter, action: read_meter, params: {}}}
+  - id: provider-usage
+    component_id: llm-provider
+    title: Read NVIDIA usage
+    description: Tokens by kind and spend so far on the team key, as NVIDIA bills them. Read only.
+    target_kinds: [component]
+    params_schema: {}
+    safety_tag: reversible
+    reversible: true
+    effect: {type: component.act, params: {component_id: llm-provider, action: read_usage, params: {}}}
+  - id: provider-pin-v1
+    component_id: llm-provider
+    title: Pin the NVIDIA API to v1
+    description: Sends the v1 version header on every call from the team key. Platform owns it.
+    target_kinds: [component]
+    params_schema: {}
+    safety_tag: reversible
+    reversible: true
+    effect: {type: component.act, params: {component_id: llm-provider, action: pin_api_version, params: {version: v1}}}
+  - id: policy-read
+    component_id: model-router
+    title: Read the routing policy
+    description: Shows the policy document the router has and the field the plugin reads from it. Read only.
+    target_kinds: [component]
+    params_schema: {}
+    safety_tag: reversible
+    reversible: true
+    effect: {type: component.act, params: {component_id: model-router, action: read_policy, params: {}}}
+  - id: runners-pause
+    component_id: task-runner
+    title: Pause all Pi agent processes
+    description: Stops every engineer's Pi session and sub-task from sending work until resumed. Stops all agent spend.
+    target_kinds: [component]
+    params_schema: {}
+    safety_tag: destructive
+    reversible: true
+    effect: {type: component.act, params: {component_id: task-runner, action: pause_processes, params: {}}}
+  - id: runners-resume
+    component_id: task-runner
+    title: Resume all Pi agent processes
+    description: Lets paused Pi sessions and sub-tasks send work again.
+    target_kinds: [component]
+    params_schema: {}
+    safety_tag: reversible
+    reversible: true
+    effect: {type: component.act, params: {component_id: task-runner, action: resume_processes, params: {}}}
+  - id: runners-results
+    component_id: task-runner
+    title: Read recent task results
+    description: Lists what the runners got back, with the model that answered. Read only.
+    target_kinds: [component]
+    params_schema: {}
+    safety_tag: reversible
+    reversible: true
+    effect: {type: component.act, params: {component_id: task-runner, action: read_results, params: {}}}

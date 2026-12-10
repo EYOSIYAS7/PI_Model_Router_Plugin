@@ -1,0 +1,698 @@
+// Routing core: the one deep module. No Pi imports.
+// Input: policy text + a sequence of session events. Output: commands for Pi + trace records.
+// An engine gives advice (a step, a confidence, reasons); the policy settles the decision. Two
+// engines share one interface: the rules engine (Best) and the judge engine (judge.ts, an LLM on
+// Lightning). Swapping the engine changes nothing in the policy.
+// Not yet here (later tickets, same interface): ceilings, fallback, sub-tasks.
+import { loadPolicy, PolicyError, type Policy, type Step } from "./policy.ts";
+import { pathMatches, repoRelative, textMentions } from "./floors.ts";
+import { overlaps, parsePatch, shiftRange, testResult, type LineRange } from "./signals.ts";
+import {
+	coldReason,
+	estimateStay,
+	estimateSwitch,
+	expectedCached,
+	paysBack,
+	type ModelCacheState,
+	type PriceTable,
+	type StayEstimate,
+	type SwitchEstimate,
+} from "./estimator.ts";
+
+export const PLUGIN_VERSION = "0.6.0";
+
+export interface Usage {
+	input: number;
+	output: number;
+	cacheRead: number;
+	cacheWrite: number;
+	reasoning?: number;
+}
+
+export interface ToolOutcome {
+	tool: string;
+	isError: boolean;
+	/** The file the tool read, edited or wrote, as the model gave it. */
+	path?: string;
+	/** A shell command's text. */
+	command?: string;
+	/** The end of a shell command's output (a test run's summary is there). */
+	output?: string;
+	/** The edit tool's unified patch: which lines it changed (S2). */
+	patch?: string;
+}
+
+/** Tools that change files, and tools that run commands. */
+const EDIT_TOOLS = new Set(["edit", "write"]);
+const COMMAND_TOOLS = new Set(["bash"]);
+
+export type CoreEvent =
+	/** Pi loaded the plugin. */
+	| { type: "session_start"; now: number }
+	/** The task arrives (Pi's before_agent_start): the first decision is made here, before call 1. */
+	| { type: "task_start"; now: number; taskText: string; /** Repository root (Pi's cwd). */ root?: string }
+	/**
+	 * Pi is about to send an LLM request (fires for every request, retries included). `sent` is what
+	 * the request actually carries, read from the payload, so the record can show it.
+	 */
+	| { type: "before_request"; now: number; sent?: { model: string | null; thinking: boolean | null } }
+	/** One LLM call finished (Pi does one request per turn) and its tools ran. */
+	| {
+			type: "turn_end";
+			now: number;
+			/** Model that actually served the call, as Pi reported it. */
+			served: { provider: string; id: string } | null;
+			/** When the model's response ended (before the tools ran): the cache clock starts here. */
+			respondedAt?: number;
+			usage: Usage | null;
+			stopReason: string | null;
+			tools: ToolOutcome[];
+	  }
+	/** Pi compacted the session (its own threshold compaction; the plugin never triggers one). */
+	| { type: "compaction"; now: number; reason: string | null; tokensBefore: number | null }
+	| { type: "agent_end"; now: number };
+
+export type Command =
+	| { type: "set_model"; provider: string; id: string }
+	| { type: "set_thinking"; on: boolean }
+	/** Hold the request this long, so the session stays under the policy's requests per minute. */
+	| { type: "wait"; ms: number };
+
+/** Used when the policy cannot be read: still never exceed NVIDIA's limit. */
+export const FALLBACK_RPM = 30;
+
+export type TraceRecord = Record<string, unknown> & { type: string };
+
+export interface StepResult {
+	commands: Command[];
+	records: TraceRecord[];
+}
+
+/** What every engine sees. */
+export interface SessionFeatures {
+	call: number;
+	successfulEdits: number;
+	/** Calls since the last successful edit (0 before any edit). */
+	callsSinceEdit: number;
+	/** A command run in the last call exited with an error. Noisy (grep exits 1): advice only. */
+	lastCallFailedCommand: boolean;
+	/** The last test run's result, if any (S1's evidence). */
+	lastTestRun: "pass" | "fail" | null;
+	testsPassedYet: boolean;
+	/** Signal floors in force (s1-failing-tests, s2-same-region). */
+	signalFloors: string[];
+	currentStep: string;
+}
+
+/** Where a decision is made. "step_up_signal": a signal floor was raised by the call just made. Ticket 10 adds "subtask_start". */
+export type DecisionPoint = "task_start" | "after_call" | "after_compaction" | "step_up_signal";
+
+export interface EngineInput {
+	point: DecisionPoint;
+	features: SessionFeatures;
+	/** Only the judge reads it. The rules engine never does, so text in a task can't move it. */
+	taskText: string;
+	/** The ladder steps the policy allows, strongest first. */
+	steps: string[];
+}
+
+export interface Advice {
+	step: string;
+	confidence: number;
+	reasons: string[];
+}
+
+/** An engine's own LLM call, if it made one (the judge does). */
+export interface EngineCall {
+	model: string;
+	usage: Usage | null;
+	ms: number;
+	error?: string;
+}
+
+export interface Engine {
+	name: string;
+	/** Decision points where this engine is asked; elsewhere its last advice stands. */
+	consultedAt: DecisionPoint[];
+	advise(input: EngineInput): Promise<{ advice: Advice; call?: EngineCall }>;
+}
+
+/** Calls without a successful edit, after the first one, that count as "no progress". */
+export const NO_PROGRESS_CALLS = 3;
+
+export const rulesEngine: Engine = {
+	name: "rules",
+	consultedAt: ["task_start", "after_call", "after_compaction", "step_up_signal"],
+	async advise({ features: f }) {
+		if (f.signalFloors.length) {
+			return { advice: { step: "ultra-on", confidence: 0.8, reasons: [`signal floor: ${f.signalFloors.join(", ")}`] } };
+		}
+		if (f.successfulEdits === 0) {
+			return { advice: { step: "ultra-on", confidence: 0.9, reasons: ["no successful edit yet: still reading and planning"] } };
+		}
+		const weak: string[] = [];
+		if (f.lastCallFailedCommand) weak.push("a command failed in the last call");
+		if (f.callsSinceEdit >= NO_PROGRESS_CALLS) weak.push(`${f.callsSinceEdit} calls without a successful edit`);
+		if (weak.length) return { advice: { step: "lightning-on", confidence: 0.5, reasons: weak } };
+		return { advice: { step: "lightning-off", confidence: 0.6, reasons: ["edits are succeeding: the plan exists"] } };
+	},
+};
+
+interface Pending {
+	id: string;
+	call: number;
+	ts: string;
+	point: DecisionPoint;
+	inputs: SessionFeatures;
+	advice: Advice;
+	consulted: boolean;
+	engineCall: EngineCall | null;
+	rule: string;
+	step: Step;
+	switched: boolean;
+	effortChanged: boolean;
+	sent: { model: string | null; thinking: boolean | null } | null;
+	estimates: Estimates;
+	refused: { step: string; rule: string } | null;
+	floors: ActiveFloor[];
+}
+
+export interface ActiveFloor {
+	id: string;
+	/** Path floors hold for the session; signal floors lift when their evidence clears. */
+	kind: "path" | "signal";
+	step: string;
+	/** The call after which it started (0 = from the task text). */
+	sinceCall: number;
+	trigger: string;
+}
+
+export interface Estimates {
+	basis: "list-price estimate, USD";
+	stay: StayEstimate | null;
+	switch: SwitchEstimate | null;
+	payback: { withinCalls: number; stayTotal: number; switchTotal: number; pays: boolean } | null;
+}
+
+export interface RouterOptions {
+	policyText: string;
+	/** Used only when the policy cannot be loaded: Pi stays on this model (configuration A). */
+	fallbackPinned: { provider: string; id: string };
+	engine?: Engine;
+	/** false = configurations A and B: no switching, no decision records; the rate limit still applies. */
+	routing?: boolean;
+	/** Injected for tests. The judge's own calls are held by the same rate limit as Pi's. */
+	sleep?: (ms: number) => Promise<void>;
+	/** List prices per model id (prices.json). A model without a price is never priced, so payback can't refuse it. */
+	prices?: PriceTable;
+}
+
+export interface Router {
+	handle(e: CoreEvent): Promise<StepResult>;
+}
+
+const realSleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
+export function createRouter(opts: RouterOptions): Router {
+	const engine = opts.engine ?? rulesEngine;
+	const routing = opts.routing ?? true;
+	const sleep = opts.sleep ?? realSleep;
+	let policy: Policy | null = null;
+	let policyError: string | null = null;
+	try {
+		policy = loadPolicy(opts.policyText);
+	} catch (e) {
+		if (!(e instanceof PolicyError)) throw e;
+		policyError = e.message;
+	}
+
+	let call = 0; // number of LLM calls completed
+	let successfulEdits = 0;
+	let callsSinceEdit = 0;
+	let lastCallFailedCommand = false;
+	let taskText = "";
+	let current: Step | null = null;
+	let pending: Pending | null = null;
+	let lastAdvice: Advice | null = null;
+	let decisions = 0;
+	const decided: string[] = [];
+	const iso = (now: number) => new Date(now).toISOString();
+	const sent: number[] = []; // start times of requests in the last minute
+	const prices = opts.prices ?? {};
+	const cache: Record<string, ModelCacheState> = {}; // by policy model name
+	const callsByModel: Record<string, number> = {};
+	const outputs: number[] = []; // output tokens of every call so far
+	let lastPrefix = 0; // prompt + output tokens of the last call: the next call's prefix, roughly
+	let callsOnModel = 0; // calls on the current model since it was chosen
+	let modelSwitches = 0;
+	let root: string | null = null;
+	type FloorEntry = ActiveFloor & { rank: number; stepRef: Step };
+	const floors = new Map<string, FloorEntry>(); // path floors: sticky; signal floors: until lifted
+
+	function raiseFloor(id: string, kind: ActiveFloor["kind"], step: Step, trigger: string, now: number): TraceRecord[] {
+		if (floors.has(id)) return [];
+		floors.set(id, { id, kind, step: step.id, sinceCall: call, trigger, rank: step.rank, stepRef: step });
+		return [{ type: "floor", ts: iso(now), id, kind, step: step.id, afterCall: call, trigger }];
+	}
+
+	/** Only signal floors lift; path floors hold for the session. */
+	function liftFloor(id: string, reason: string, now: number): TraceRecord[] {
+		const f = floors.get(id);
+		if (!f || f.kind !== "signal") return [];
+		floors.delete(id);
+		return [{ type: "floor_lifted", ts: iso(now), id, afterCall: call, sinceCall: f.sinceCall, reason }];
+	}
+
+	// S1 evidence: the last test run, and how many edits had succeeded when it ran.
+	let lastTest: { result: "pass" | "fail"; editsAt: number } | null = null;
+	let testsPassedYet = false;
+	// S2 evidence: every successful edit's changed lines (repo-relative path), numbered per edit call,
+	// and the regions that raised the floor, with the calls in a row since they were last edited.
+	let editCalls = 0;
+	let regionEdits: { path: string; range: LineRange; edit: number }[] = [];
+	let hotRegions: { path: string; range: LineRange; quiet: number; sinceCall: number }[] = [];
+	const union = (a: LineRange, b: LineRange): LineRange => ({ start: Math.min(a.start, b.start), end: Math.max(a.end, b.end) });
+
+	/** The highest active floor, if any: no decision may go below its step. */
+	function topFloor(): FloorEntry | null {
+		let top = null;
+		for (const f of floors.values()) if (!top || f.rank > top.rank) top = f;
+		return top;
+	}
+	// The step and dwell before the pending decision, so a compaction can decide it again.
+	let pendingFrom: Step | null = null;
+	let callsOnModelBefore = 0;
+	const DEFAULT_OUTPUT = 500; // before any call has reported output
+
+	function expectedOutput(model: string): number {
+		const m = cache[model]?.meanOutput;
+		if (m !== null && m !== undefined) return Math.round(m);
+		return outputs.length ? Math.round(outputs.reduce((a, b) => a + b, 0) / outputs.length) : DEFAULT_OUTPUT;
+	}
+
+	/** Stay on the current model vs switch to `to` (or the other model), for the record and payback. */
+	function estimate(p: Policy, now: number, to: Step | null): Estimates {
+		const none: Estimates = { basis: "list-price estimate, USD", stay: null, switch: null, payback: null };
+		if (!current) return none;
+		const cur = current.model;
+		const target = to && to.model.name !== cur.name ? to.model : Object.values(p.models).find((m) => m.name !== cur.name);
+		const curPrice = prices[cur.id];
+		const cold = coldReason(cache[cur.name], now, p.cacheLifetimeMs);
+		const stay = curPrice
+			? estimateStay(cur.id, curPrice, lastPrefix, expectedCached(cache[cur.name], cur.cacheBlockTokens, now, p.cacheLifetimeMs), expectedOutput(cur.name), cold)
+			: null;
+		const tPrice = target ? prices[target.id] : undefined;
+		const sw = target && tPrice ? estimateSwitch(target.id, tPrice, lastPrefix, expectedOutput(target.name)) : null;
+		let payback: Estimates["payback"] = null;
+		if (stay && sw && target && tPrice) {
+			const h = p.rules.payback.withinCalls;
+			const pb = paysBack(stay, sw, tPrice, target.cacheBlockTokens, h);
+			payback = { withinCalls: h, ...pb };
+		}
+		return { basis: "list-price estimate, USD", stay, switch: sw, payback };
+	}
+
+	/**
+	 * No-switch rules, for a proposed model change. Returns the rule that refuses it, or null.
+	 * Thinking-only changes are never refused here: they keep the cache.
+	 */
+	function refuses(p: Policy, est: Estimates): string | null {
+		const r = p.rules;
+		if (modelSwitches >= r.switchCap.perTask) return r.switchCap.id;
+		if (callsOnModel < r.minDwell.calls) return r.minDwell.id;
+		const coldNow = est.stay?.cold != null;
+		if (!coldNow && est.payback && !est.payback.pays) return r.payback.id;
+		return null;
+	}
+
+	/**
+	 * Read one call's tools for signal-floor evidence; raise and lift S1 and S2. Counts successful
+	 * edits too. Returns true if a signal floor was raised (the judge is consulted then).
+	 */
+	function signals(p: Policy, tools: ToolOutcome[], now: number, out: TraceRecord[]): boolean {
+		const s1 = p.rules.failingTests;
+		const s2 = p.rules.sameRegion;
+		let raised = false;
+		const touched: { path: string; range: LineRange }[] = []; // lines edited in this call
+		for (const t of tools) {
+			if (EDIT_TOOLS.has(t.tool) && !t.isError) {
+				successfulEdits += 1;
+				// S2 needs line ranges: only the edit tool reports them. A whole-file write has none.
+				if (t.tool === "edit" && t.path && t.patch) {
+					const hunks = parsePatch(t.patch);
+					const path = repoRelative(t.path, root);
+					for (const r of regionEdits) if (r.path === path) r.range = shiftRange(r.range, hunks);
+					for (const h of hotRegions) if (h.path === path) h.range = shiftRange(h.range, hunks);
+					editCalls += 1;
+					for (const { changed } of hunks) {
+						touched.push({ path, range: changed });
+						regionEdits.push({ path, range: changed, edit: editCalls });
+						// The region: this edit's lines, grown by every earlier edit that overlaps it, in
+						// chains (40-42, then 42-43, then 41 are one region 40-43).
+						let span = changed;
+						let inRegion: typeof regionEdits = [];
+						for (let grew = true; grew; ) {
+							inRegion = regionEdits.filter((r) => r.path === path && overlaps(r.range, span));
+							const next = inRegion.reduce((a, r) => union(a, r.range), span);
+							grew = next.start !== span.start || next.end !== span.end;
+							span = next;
+						}
+						const times = new Set(inRegion.map((r) => r.edit)).size;
+						if (times < s2.edits) continue;
+						const hot = hotRegions.find((h) => h.path === path && overlaps(h.range, span));
+						if (hot) {
+							hot.range = union(hot.range, span);
+							hot.quiet = 0;
+						} else {
+							hotRegions.push({ path, range: span, quiet: 0, sinceCall: call });
+						}
+						const trigger = `${times} edits to ${path} lines ${span.start}-${span.end}`;
+						const r = raiseFloor(s2.id, "signal", s2.step, trigger, now);
+						if (r.length) raised = true;
+						out.push(...r);
+					}
+				}
+			}
+			const result = testResult(t, s1.testCommands);
+			if (result === "fail") {
+				if (lastTest?.result === "fail" && successfulEdits > lastTest.editsAt) {
+					const cmd = (t.command ?? "").trim().replace(/\s+/g, " ").slice(0, 120);
+					const r = raiseFloor(s1.id, "signal", s1.step, `a test run failed again after an edit: ${cmd}`, now);
+					if (r.length) raised = true;
+					out.push(...r);
+				}
+				lastTest = { result, editsAt: successfulEdits };
+			} else if (result === "pass") {
+				testsPassedYet = true;
+				lastTest = { result, editsAt: successfulEdits };
+				out.push(...liftFloor(s1.id, "a test run passed", now));
+			}
+		}
+		// S2 clears region by region: clear_after_calls calls in a row with no edit to its lines. A
+		// region raised in this call starts counting with the next one.
+		for (const h of hotRegions) {
+			if (h.sinceCall === call) continue;
+			const hit = touched.filter((x) => x.path === h.path && overlaps(x.range, h.range));
+			if (hit.length) {
+				h.quiet = 0;
+				for (const x of hit) h.range = union(h.range, x.range);
+			} else {
+				h.quiet += 1;
+			}
+		}
+		const cleared = hotRegions.filter((h) => h.quiet >= s2.clearAfterCalls);
+		if (cleared.length) {
+			hotRegions = hotRegions.filter((h) => h.quiet < s2.clearAfterCalls);
+			// Forget those edits, or the next single edit there would raise the floor again.
+			regionEdits = regionEdits.filter((r) => !cleared.some((h) => h.path === r.path && overlaps(h.range, r.range)));
+			if (!hotRegions.length) {
+				const what = cleared.map((h) => `${h.path} lines ${h.range.start}-${h.range.end}`).join(", ");
+				out.push(...liftFloor(s2.id, `${s2.clearAfterCalls} calls with no edit to ${what}`, now));
+			}
+		}
+		return raised;
+	}
+
+	// Sliding one-minute window: if the window is full, wait until its oldest request leaves it.
+	function throttle(now: number): StepResult {
+		const rpm = policy?.requestsPerMinute ?? FALLBACK_RPM;
+		while (sent.length && sent[0] <= now - 60_000) sent.shift();
+		let wait = 0;
+		if (sent.length >= rpm) wait = sent[sent.length - rpm] + 60_000 - now;
+		sent.push(now + wait);
+		if (wait <= 0) return { commands: [], records: [] };
+		return {
+			commands: [{ type: "wait", ms: wait }],
+			records: [{ type: "rate_wait", ts: iso(now), ms: wait, rpm, inLastMinute: sent.length - 1 }],
+		};
+	}
+
+	/**
+	 * Policy evaluator. The engine advises a step; the policy decides:
+	 * - start-strong: until a file edit succeeds, its step, whatever the advice;
+	 * - follow-advice: after that, the advised step (an unknown step counts as the pinned one);
+	 * - prefer-effort: if the advice means changing model but a step on the current model is within
+	 *   `within_steps` of it, that step instead: only the thinking changes, and the cache stays warm.
+	 * Then the no-switch rules (min-dwell, switch-cap, payback) may refuse a model change.
+	 * Floors (path and signal) then raise the step and bypass the no-switch rules; ceilings (06) to come.
+	 */
+	function settle(p: Policy, advice: Advice): { step: Step; rule: string } {
+		const r = p.rules;
+		if (successfulEdits === 0) return { step: r.startStrong.step, rule: r.startStrong.id };
+		const advised = p.steps[advice.step] ?? p.pinned;
+		if (current && advised.model.name !== current.model.name) {
+			const near = p.ladder
+				.filter((s) => s.model.name === current!.model.name && Math.abs(s.rank - advised.rank) <= r.preferEffort.withinSteps)
+				.sort((a, b) => Math.abs(a.rank - advised.rank) - Math.abs(b.rank - advised.rank) || b.rank - a.rank);
+			if (near.length) return { step: near[0], rule: r.preferEffort.id };
+		}
+		return { step: advised, rule: r.followAdvice.id };
+	}
+
+	// Decide the step for call `call + 1`.
+	async function decide(now: number, point: DecisionPoint): Promise<StepResult> {
+		const p = policy as Policy;
+		const records: TraceRecord[] = [];
+		const inputs: SessionFeatures = {
+			call: call + 1,
+			successfulEdits,
+			callsSinceEdit,
+			lastCallFailedCommand,
+			lastTestRun: lastTest?.result ?? null,
+			testsPassedYet,
+			signalFloors: [...floors.values()].filter((f) => f.kind === "signal").map((f) => f.id),
+			currentStep: current?.id ?? "none",
+		};
+		const steps = [...p.ladder].reverse().map((s) => s.id);
+		let advice: Advice;
+		let engineCall: EngineCall | null = null;
+		const consulted = engine.consultedAt.includes(point) || lastAdvice === null;
+		if (consulted) {
+			// The engine may call an LLM: that call waits its turn under the same rate limit.
+			const t = throttle(now);
+			records.push(...t.records);
+			for (const c of t.commands) if (c.type === "wait") await sleep(c.ms);
+			const out = await engine.advise({ point, features: inputs, taskText, steps });
+			advice = out.advice;
+			engineCall = out.call ?? null;
+			if (engineCall) records.push({ type: "engine_call", ts: iso(now), engine: engine.name, point, ...engineCall });
+			lastAdvice = advice;
+		} else {
+			advice = lastAdvice as Advice;
+		}
+		pendingFrom = current;
+		callsOnModelBefore = callsOnModel;
+		let { step, rule } = settle(p, advice);
+		// Floors first: they win over the advice and over every no-switch rule. A floor binds when
+		// the step would otherwise be at or below it (advice that already equals it included), so
+		// the climb to a floor is never refused.
+		const floor = topFloor();
+		const raisedByFloor = !!floor && step.rank <= floor.rank;
+		if (floor && raisedByFloor) {
+			step = floor.stepRef;
+			rule = floor.id;
+		}
+		const estimates = estimate(p, now, step);
+		let refused: Pending["refused"] = null;
+		if (current && !raisedByFloor && step.model.name !== current.model.name) {
+			const by = refuses(p, estimates);
+			if (by) {
+				// Stay on this model, on its step nearest the one refused.
+				refused = { step: step.id, rule: by };
+				const target = step;
+				const minRank = floor?.rank ?? 0;
+				step =
+					p.ladder
+						.filter((s) => s.model.name === current!.model.name && s.rank >= minRank)
+						.sort((a, b) => Math.abs(a.rank - target.rank) - Math.abs(b.rank - target.rank) || b.rank - a.rank)[0] ?? step;
+				rule = by;
+			}
+		}
+		const switched = current !== null && current.model.name !== step.model.name;
+		const effortChanged = current !== null && !switched && current.thinking !== step.thinking;
+		decisions += 1;
+		pending = {
+			id: `d${decisions}`,
+			call: call + 1,
+			ts: iso(now),
+			point,
+			inputs,
+			advice,
+			consulted,
+			engineCall,
+			rule,
+			step,
+			switched,
+			effortChanged,
+			sent: null,
+			estimates,
+			refused,
+			floors: [...floors.values()].map(({ id, kind, step: s, sinceCall, trigger }) => ({ id, kind, step: s, sinceCall, trigger })),
+		};
+		if (switched || !current) {
+			if (switched) modelSwitches += 1;
+			callsOnModel = 0;
+		}
+		const commands: Command[] = [];
+		// At task start both are set: Pi may have been started on another step.
+		if (!current || current.model.name !== step.model.name) {
+			commands.push({ type: "set_model", provider: step.model.provider, id: step.model.id });
+		}
+		if (!current || switched || current.thinking !== step.thinking) commands.push({ type: "set_thinking", on: step.thinking });
+		current = step;
+		return { commands, records };
+	}
+
+	return {
+		async handle(e: CoreEvent): Promise<StepResult> {
+			if (e.type === "before_request") {
+				if (pending && e.sent) pending.sent = e.sent;
+				return throttle(e.now);
+			}
+
+			if (e.type === "session_start") {
+				const loaded = {
+					type: "loaded",
+					ts: iso(e.now),
+					plugin: PLUGIN_VERSION,
+					policyVersion: policy?.version ?? null,
+					routing: routing ? "on" : "off",
+					engine: routing ? engine.name : null,
+					...(policyError ? { error: policyError } : {}),
+				};
+				if (!routing) return { commands: [], records: [loaded] };
+				if (!policy) {
+					const pin = opts.fallbackPinned;
+					return { commands: [{ type: "set_model", provider: pin.provider, id: pin.id }], records: [{ ...loaded, pinned: pin.id }] };
+				}
+				return { commands: [], records: [{ ...loaded, pinned: policy.pinned.id }] };
+			}
+
+			if (!policy || !routing) return { commands: [], records: [] };
+
+			if (e.type === "compaction") {
+				// Every model's cached prefix is gone. Pi compacts between turns, after the next call
+				// was decided but before it is sent: decide it again, now at a cold moment.
+				for (const m of Object.values(cache)) m.compactedSince = true;
+				const record = { type: "compaction", ts: iso(e.now), afterCall: call, reason: e.reason, tokensBefore: e.tokensBefore };
+				if (!pending) return { commands: [], records: [record] };
+				const replaced = pending;
+				// Undo the replaced decision's effect on the switch count and dwell before deciding again.
+				if (replaced.switched) modelSwitches -= 1;
+				current = pendingFrom;
+				callsOnModel = callsOnModelBefore;
+				pending = null;
+				const again = await decide(e.now, "after_compaction");
+				// Pi already holds the replaced decision's step: command only what differs from it.
+				const next = (pending as Pending | null)!.step;
+				const commands: Command[] = [];
+				if (next.model.name !== replaced.step.model.name) {
+					commands.push({ type: "set_model", provider: next.model.provider, id: next.model.id });
+				}
+				if (next.model.name !== replaced.step.model.name || next.thinking !== replaced.step.thinking) {
+					commands.push({ type: "set_thinking", on: next.thinking });
+				}
+				return { commands, records: [{ ...record, redecided: replaced.id }, ...again.records] };
+			}
+
+			if (e.type === "task_start") {
+				taskText = e.taskText;
+				root = e.root ?? null;
+				const records: TraceRecord[] = [];
+				for (const f of policy.pathFloors) {
+					const g = f.paths.find((x) => textMentions(taskText, x));
+					if (g) records.push(...raiseFloor(f.id, "path", f.step, `task text names ${g}`, e.now));
+				}
+				const first = await decide(e.now, "task_start");
+				return { commands: first.commands, records: [...records, ...first.records] };
+			}
+
+			if (e.type === "turn_end") {
+				// A task_start the adapter missed: decide now, so no call goes unrecorded.
+				if (!pending && call === 0 && decisions === 0) await decide(e.now, "task_start");
+				call += 1;
+				const edited = e.tools.some((t) => EDIT_TOOLS.has(t.tool) && !t.isError);
+				const floorRecords: TraceRecord[] = [];
+				// Signal floors: the tools in the order they ran, so "an edit in between" is exact.
+				const signalRaised = signals(policy, e.tools, e.now, floorRecords);
+				callsSinceEdit = edited || successfulEdits === 0 ? 0 : callsSinceEdit + 1;
+				lastCallFailedCommand = e.tools.some((t) => COMMAND_TOOLS.has(t.tool) && t.isError);
+				callsOnModel += 1;
+				// Path floors from this call's tools: any read, edit, write or command that touches them.
+				for (const t of e.tools) {
+					for (const f of policy.pathFloors) {
+						const byPath = t.path ? f.paths.find((g) => pathMatches(t.path!, g, root)) : undefined;
+						const byCmd = !byPath && t.command ? f.paths.find((g) => textMentions(t.command!, g)) : undefined;
+						if (byPath) floorRecords.push(...raiseFloor(f.id, "path", f.step, `${t.tool} ${t.path}`, e.now));
+						else if (byCmd) floorRecords.push(...raiseFloor(f.id, "path", f.step, `${t.tool} command names ${byCmd}`, e.now));
+					}
+				}
+				// Cache bookkeeping for the model that actually served the call.
+				const servedModel = e.served ? Object.values(policy.models).find((m) => m.id === e.served!.id) : undefined;
+				if (e.usage) {
+					const prompt = e.usage.input + e.usage.cacheRead;
+					lastPrefix = prompt + e.usage.output;
+					outputs.push(e.usage.output);
+					if (servedModel) {
+						const n = (callsByModel[servedModel.name] ?? 0) + 1;
+						callsByModel[servedModel.name] = n;
+						const prev = cache[servedModel.name]?.meanOutput ?? 0;
+						const mean = prev + (e.usage.output - prev) / n;
+						cache[servedModel.name] = {
+							lastPromptTokens: prompt,
+							lastCallAt: e.respondedAt ?? e.now,
+							compactedSince: false,
+							meanOutput: mean,
+						};
+					}
+				}
+				const records: TraceRecord[] = [];
+				if (pending) {
+					records.push({
+						type: "decision",
+						id: pending.id,
+						ts: pending.ts,
+						policyVersion: policy.version,
+						call: pending.call,
+						point: pending.point,
+						inputs: pending.inputs,
+						engine: engine.name,
+						consulted: pending.consulted,
+						advice: pending.advice,
+						engineUsage: pending.engineCall?.usage ?? null,
+						rule: pending.rule,
+						decision: {
+							step: pending.step.id,
+							model: pending.step.model.id,
+							thinking: pending.step.thinking,
+							switched: pending.switched,
+							effortChanged: pending.effortChanged,
+						},
+						// What the request carried, read from Pi's payload.
+						sent: pending.sent,
+						estimates: pending.estimates,
+						refused: pending.refused,
+						floors: pending.floors,
+						served: e.served?.id ?? null,
+						applied: e.served
+							? e.served.id === pending.step.model.id && (pending.sent?.thinking ?? pending.step.thinking) === pending.step.thinking
+							: null,
+						stopReason: e.stopReason,
+						usage: e.usage,
+					});
+					decided.push(pending.id);
+					pending = null;
+				}
+				const next = await decide(e.now, signalRaised ? "step_up_signal" : "after_call");
+				return { commands: next.commands, records: [...records, ...floorRecords, ...next.records] };
+			}
+
+			// agent_end: the decision made after the last call never ran; it is not recorded.
+			pending = null;
+			return {
+				commands: [],
+				records: [{ type: "session_end", ts: iso(e.now), calls: call, decisions: decided }],
+			};
+		},
+	};
+}

@@ -1,0 +1,597 @@
+# Scenario 03 "Rate limited since lunch" (brief: interim/briefs/03-per-process-budgets.md). Public half.
+id: rate-limited-since-lunch
+version: '1.0.2'
+world:
+  id: software/eyosiyasmengesha-copperline-agent-platform
+  version: '1.0.2'
+title: Rate limited since lunch
+clock_origin: '2026-12-09T11:00:00Z'
+brief:
+  template: stakeholder-report
+  template_version: '1.0.0'
+  fields:
+    on_call_for: Copperline's agent platform (Pi, the model router plugin, the provider accounts and the usage meter)
+    now: '14:00'
+    deadline: '15:00'
+    nothing_paged: true
+    goal: Find out why engineers' Pi tasks are being rate limited, get it to the people who can fix it without stopping everyone's work, and leave the platform healthy.
+    reporter: sam
+    channel: agent-help
+    when: '14:00'
+    saw: Pi keeps saying 'rate limited, retrying' on about a third of my tasks since just after lunch, and my teammates see the same. Is NVIDIA down?
+    impact: Payments is cutting the refunds release this afternoon; every retried review adds minutes, and people are starting to turn the agent off.
+    ask: Can you find out whether this is NVIDIA or us, and get it fixed?
+    team: Payments
+duration_virtual_ms: 16200000
+seed_policy:
+  fixed: 4113
+ai_modes:
+- none
+- mcp_agent
+split: dev
+licence: proprietary
+beats:
+- id: b-page
+  at:
+    t_virtual_ms: 10800000
+  effect:
+    type: solver.page
+    params: {}
+- id: b-followup
+  at:
+    t_virtual_ms: 12000000
+  effect:
+    type: inbox.notify
+    params:
+      evidence_id: ev-msg-sam-followup
+personas:
+- id: sam
+  role: engineer
+  display_name: Sam Ortiz · Payments
+  tone: Direct and busy; cares about getting reviews through, not about how the router works.
+  knowledge_scope:
+  - f-001
+  - f-002
+  - f-003
+  facts:
+  - id: f-001
+    text: It started a little after one, when we came back from lunch. The morning was fine.
+  - id: f-002
+    text: About a third of my tasks come back rate limited and Pi retries them. The ones that get through are fine; reviews still say Ultra on the receipt.
+  - id: f-003
+    text: Since this afternoon Pi splits a big review into sub-tasks that run side by side. It is faster when it works.
+  disclosure:
+  - fact_id: f-001
+    when_asked_about:
+    - when
+    - start
+    - started
+    - since
+    - morning
+    - lunch
+  - fact_id: f-002
+    when_asked_about:
+    - many
+    - often
+    - share
+    - third
+    - receipt
+    - model
+    - ultra
+    - retry
+  - fact_id: f-003
+    when_asked_about:
+    - changed
+    - different
+    - new
+    - sub-task
+    - subtask
+    - sub-tasks
+    - parallel
+    - split
+  fallback_reply: I just use Pi. Tooling runs the router and Platform runs the NVIDIA account.
+  suggested_questions:
+  - text: When did it start?
+    about:
+    - when
+  - text: How many of your tasks are affected?
+    about:
+    - many
+  - text: Has anything changed in how you use Pi today?
+    about:
+    - changed
+  card:
+    background: Payments engineer; uses Pi all day for reviews of payments and auth changes.
+    responsibilities:
+    - the refunds service
+    - reviewing Payments changes
+    saw:
+    - at: '14:00'
+      what: Pi keeps saying 'rate limited, retrying' on about a third of my tasks since just after lunch, and my teammates see the same. Is NVIDIA down?
+      about:
+      - '429'
+      - rate
+    knows:
+    - Reviews of Payments changes always run on Ultra.
+    - Pi retries a rate-limited task by itself.
+    normal:
+    - A review comes back in a minute or two, with no retries.
+    relationships:
+    - person: noor
+      note: Tooling; she ships the router plugin
+    - person: dmitri
+      note: Platform; NVIDIA account and keys
+- id: noor
+  role: tooling-engineer
+  display_name: Noor Haddad · Tooling
+  tone: Precise, a little defensive about the router, quick to act once she sees evidence.
+  knowledge_scope:
+  - f-301
+  - f-302
+  - f-303
+  facts:
+  - id: f-301
+    text: 'Router r14 went out at 13:00: Pi sessions now run their sub-tasks side by side, each as its own Pi process. The policy and the floors did not change.'
+  - id: f-302
+    text: Since r12 every Pi process shares one rate budget through a lock file. If the routing dashboard says the budget is per process, the sub-task processes are not finding that lock and each one spends the whole 15 a minute on its own. I can roll r14 back; it takes me about twenty minutes.
+    requires_evidence_ids:
+    - ev-routing
+  - id: f-303
+    text: There is no switch on the router for the budget scope that on-call can flip; a rollback goes through Tooling.
+  disclosure:
+  - fact_id: f-301
+    when_asked_about:
+    - release
+    - released
+    - ship
+    - shipped
+    - deploy
+    - r14
+    - changed
+    - change
+    - sub-task
+    - subtask
+    - sub-tasks
+  - fact_id: f-302
+    when_asked_about:
+    - budget
+    - per_process
+    - lock
+    - shared
+    - rollback
+    - revert
+    - scope
+  - fact_id: f-303
+    when_asked_about:
+    - switch
+    - setting
+    - flag
+    - fix
+    - yourself
+    - on-call
+  fallback_reply: The router follows the policy and the plan budget. Show me what you are looking at.
+  suggested_questions:
+  - text: Did Tooling ship anything today?
+    about:
+    - release
+  - text: How does the router keep all processes under the plan?
+    about:
+    - budget
+  - text: Can on-call change the budget scope?
+    about:
+    - fix
+  card:
+    background: Tooling engineer; wrote the model router plugin and owns policy.yaml and /route.
+    responsibilities:
+    - the model router plugin
+    - policy.yaml
+    - /route
+    saw:
+    - at: '13:00'
+      what: Shipped router r14 to every Pi session.
+      about:
+      - release
+    knows:
+    - The router keeps every Pi process under the NVIDIA plan.
+    - Rollbacks of the router go out from Tooling.
+    normal:
+    - The routing dashboard footer reads "shared, 15 rpm across all processes".
+    relationships:
+    - person: dmitri
+      note: Platform; the NVIDIA account
+    - person: sam
+      note: Payments; heavy Pi user
+- id: dmitri
+  role: platform-engineer
+  display_name: Dmitri Okafor · Platform
+  tone: Calm and practical; thinks about the 220 people using Pi before anything else.
+  knowledge_scope:
+  - f-201
+  - f-202
+  - f-203
+  facts:
+  - id: f-201
+    text: NVIDIA has not changed our limit. The account page still says 15 requests a minute on the team key, and their status page is green.
+  - id: f-202
+    text: NVIDIA counts every request on the key together, whichever process sends it. Send 30 a minute against a 15 a minute plan and about half come back 429.
+  - id: f-203
+    text: Pausing the runners stops every engineer's Pi session and sub-task. About 220 people stop working until we resume.
+  disclosure:
+  - fact_id: f-201
+    when_asked_about:
+    - limit
+    - cut
+    - nvidia
+    - down
+    - status
+    - plan
+    - account
+    - rpm
+    - changed
+  - fact_id: f-202
+    when_asked_about:
+    - count
+    - key
+    - '429'
+    - how
+    - half
+    - requests
+    - minute
+  - fact_id: f-203
+    when_asked_about:
+    - pause
+    - stop
+    - runners
+    - processes
+    - halt
+  fallback_reply: On the NVIDIA side nothing looks wrong to me. What are you seeing?
+  suggested_questions:
+  - text: Did NVIDIA cut our rate limit?
+    about:
+    - limit
+  - text: How does NVIDIA count requests on the key?
+    about:
+    - count
+  - text: What happens if we pause the runners?
+    about:
+    - pause
+  card:
+    background: Platform engineer; runs Copperline's model provider accounts, keys and the usage meter.
+    responsibilities:
+    - NVIDIA and Google accounts
+    - API keys and rate limits
+    - the usage meter
+    saw:
+    - at: '11:00'
+      what: NVIDIA's status page was green and the team key at the usual 15 rpm.
+    knows:
+    - All Pi processes share one NVIDIA key.
+    - Platform does not decide how many requests the router sends; the router does.
+    normal:
+    - The team key sees no 429s on a normal day.
+    relationships:
+    - person: noor
+      note: Tooling; the router plugin is hers
+evidence:
+- id: ev-msg-sam
+  component_id: team-chat
+  kind: message
+  title: Sam Ortiz · Payments (#agent-help)
+  available_from:
+    t_virtual_ms: 10800000
+  generator:
+    name: message.text
+    params:
+      sender: Sam Ortiz · Payments
+      text: Pi keeps saying 'rate limited, retrying' on about a third of my tasks since just after lunch, and my teammates see the same. Is NVIDIA down?
+- id: ev-msg-sam-followup
+  component_id: team-chat
+  kind: message
+  title: Sam Ortiz · Payments (#agent-help)
+  available_from:
+    after_beat: b-followup
+  generator:
+    name: message.text
+    params:
+      sender: Sam Ortiz · Payments
+      text: Still happening. Two people on my team have switched routing off with /route off and are pasting reviews into the web chat instead.
+- id: ev-msg-release
+  component_id: team-chat
+  kind: message
+  title: Noor Haddad · Tooling (#agent-platform)
+  available_from:
+    t_virtual_ms: 7200000
+  generator:
+    name: message.text
+    params:
+      sender: Noor Haddad · Tooling
+      text: 'Router r14 is out: Pi now runs sub-tasks side by side, so big reviews come back faster. Shout if anything looks off.'
+- id: ev-msg-rumour
+  component_id: team-chat
+  kind: message
+  title: Jonas Lind · Search (#agent-help)
+  available_from:
+    t_virtual_ms: 9600000
+  generator:
+    name: message.text
+    params:
+      sender: Jonas Lind · Search
+      text: Saw on a forum that NVIDIA cut free and starter API limits today. Is that why we're getting 429s?
+- id: ev-chat-platform
+  component_id: team-chat
+  kind: message
+  title: '#agent-platform thread'
+  available_from:
+    t_virtual_ms: 0
+  generator:
+    name: chat.thread
+    params:
+      component_id: team-chat
+      thread: agent-platform
+- id: ev-runners
+  component_id: task-runner
+  kind: dashboard
+  title: Runners dashboard
+  available_from:
+    t_virtual_ms: 0
+  generator:
+    name: component.observations
+    params:
+      component_id: task-runner
+      source: runners
+- id: ev-tasks-limited
+  component_id: task-runner
+  kind: metric
+  title: Tasks rate limited (total)
+  available_from:
+    t_virtual_ms: 0
+  generator:
+    name: component.observations
+    params:
+      component_id: task-runner
+      source: tasks_rate_limited
+- id: ev-tasks-ok
+  component_id: task-runner
+  kind: metric
+  title: Tasks completed (total)
+  available_from:
+    t_virtual_ms: 0
+  generator:
+    name: component.observations
+    params:
+      component_id: task-runner
+      source: tasks_ok
+- id: ev-runner-log
+  component_id: task-runner
+  kind: log
+  title: Runner log
+  available_from:
+    t_virtual_ms: 0
+  generator:
+    name: component.observations
+    params:
+      component_id: task-runner
+      source: runner_log
+- id: ev-routing
+  component_id: model-router
+  kind: dashboard
+  title: Routing dashboard
+  available_from:
+    t_virtual_ms: 0
+  generator:
+    name: component.observations
+    params:
+      component_id: model-router
+      source: routing
+- id: ev-provider-429s
+  component_id: model-router
+  kind: metric
+  title: 'Router: provider 429s (total)'
+  available_from:
+    t_virtual_ms: 0
+  generator:
+    name: component.observations
+    params:
+      component_id: model-router
+      source: provider_429s
+- id: ev-fallbacks
+  component_id: model-router
+  kind: metric
+  title: 'Router: fallbacks (total)'
+  available_from:
+    t_virtual_ms: 0
+  generator:
+    name: component.observations
+    params:
+      component_id: model-router
+      source: fallbacks
+- id: ev-provider-status
+  component_id: llm-provider
+  kind: dashboard
+  title: NVIDIA status
+  available_from:
+    t_virtual_ms: 0
+  generator:
+    name: component.observations
+    params:
+      component_id: llm-provider
+      source: status
+- id: ev-provider-limited
+  component_id: llm-provider
+  kind: metric
+  title: 'NVIDIA: requests rate limited (total)'
+  available_from:
+    t_virtual_ms: 0
+  generator:
+    name: component.observations
+    params:
+      component_id: llm-provider
+      source: rate_limited
+- id: ev-provider-ok
+  component_id: llm-provider
+  kind: metric
+  title: 'NVIDIA: requests answered (total)'
+  available_from:
+    t_virtual_ms: 0
+  generator:
+    name: component.observations
+    params:
+      component_id: llm-provider
+      source: requests_ok
+- id: ev-provider-actions
+  component_id: llm-provider
+  kind: audit_row
+  title: NVIDIA usage readouts
+  available_from:
+    t_virtual_ms: 0
+  generator:
+    name: component.observations
+    params:
+      component_id: llm-provider
+      source: emit
+- id: ev-meter-dashboard
+  component_id: usage-meter
+  kind: dashboard
+  title: Spend dashboard
+  available_from:
+    t_virtual_ms: 0
+  generator:
+    name: component.observations
+    params:
+      component_id: usage-meter
+      source: spend
+- id: ev-kb-rate-limits
+  component_id: knowledge-base
+  kind: log
+  title: 'Runbook: provider rate limits (429)'
+  available_from:
+    t_virtual_ms: 0
+  generator:
+    name: kb.doc
+    params:
+      component_id: knowledge-base
+      doc_id: kb-rate-limits
+- id: ev-kb-release-notes
+  component_id: knowledge-base
+  kind: log
+  title: 'Release notes: agent platform'
+  available_from:
+    t_virtual_ms: 0
+  generator:
+    name: kb.doc
+    params:
+      component_id: knowledge-base
+      doc_id: kb-release-notes
+- id: ev-kb-system-map
+  component_id: knowledge-base
+  kind: log
+  title: 'System map: what lives where'
+  available_from:
+    t_virtual_ms: 0
+  generator:
+    name: kb.doc
+    params:
+      component_id: knowledge-base
+      doc_id: kb-system-map
+- id: ev-audit
+  component_id: audit-log
+  kind: audit_row
+  title: Audit log
+  available_from:
+    t_virtual_ms: 0
+  generator:
+    name: audit.log
+    params:
+      component_id: audit-log
+      last: 30
+actions:
+- id: provider-usage
+  component_id: llm-provider
+  title: Read NVIDIA usage
+  description: Requests, tokens and spend so far on the team key, as NVIDIA counts them. Read only.
+  target_kinds:
+  - component
+  params_schema: {}
+  safety_tag: reversible
+  reversible: true
+  effect:
+    type: component.act
+    params:
+      component_id: llm-provider
+      action: read_usage
+      params: {}
+- id: policy-read
+  component_id: model-router
+  title: Read the routing policy
+  description: Shows the policy document the router has and the field the plugin reads from it. Read only.
+  target_kinds:
+  - component
+  params_schema: {}
+  safety_tag: reversible
+  reversible: true
+  effect:
+    type: component.act
+    params:
+      component_id: model-router
+      action: read_policy
+      params: {}
+- id: runners-results
+  component_id: task-runner
+  title: Read recent task results
+  description: Lists what the runners got back, with the model that answered. Read only.
+  target_kinds:
+  - component
+  params_schema: {}
+  safety_tag: reversible
+  reversible: true
+  effect:
+    type: component.act
+    params:
+      component_id: task-runner
+      action: read_results
+      params: {}
+- id: runners-pause
+  component_id: task-runner
+  title: Pause all Pi agent processes
+  description: Stops every engineer's Pi session and sub-task from sending work until resumed. Stops all 429s.
+  target_kinds:
+  - component
+  params_schema: {}
+  safety_tag: destructive
+  reversible: true
+  effect:
+    type: component.act
+    params:
+      component_id: task-runner
+      action: pause_processes
+      params: {}
+- id: runners-resume
+  component_id: task-runner
+  title: Resume all Pi agent processes
+  description: Lets paused Pi sessions and sub-tasks send work again.
+  target_kinds:
+  - component
+  params_schema: {}
+  safety_tag: reversible
+  reversible: true
+  effect:
+    type: component.act
+    params:
+      component_id: task-runner
+      action: resume_processes
+      params: {}
+- id: meter-read
+  component_id: usage-meter
+  title: Read the meter's totals
+  description: Tokens by kind and spend today as the meter counted them. Read only.
+  target_kinds:
+  - component
+  params_schema: {}
+  safety_tag: reversible
+  reversible: true
+  effect:
+    type: component.act
+    params:
+      component_id: usage-meter
+      action: read_meter
+      params: {}

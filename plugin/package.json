@@ -1,0 +1,14 @@
+{
+  "name": "copperline-model-router",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Pi 1.8.0 extension: routes each LLM call between Nemotron Ultra and Lightning under a versioned policy",
+  "main": "index.ts",
+  "scripts": {
+    "test": "node --test test/*.test.ts"
+  },
+  "dependencies": {
+    "yaml": "2.8.1"
+  }
+}

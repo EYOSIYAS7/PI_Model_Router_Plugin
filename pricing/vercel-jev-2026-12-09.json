@@ -1,0 +1,19 @@
+{
+ "source": "https://vercel.com/ai-gateway/models/jev",
+ "fetched": "2026-12-09",
+ "note": "Vercel AI Gateway list price for TypeSafe's Jev evaluation model. Prices are USD per token (converted from the page's USD per 1M tokens) to match the other snapshots. The model page says $0.042/1M input; the catalog table (https://vercel.com/ai-gateway/models) rounds it to $0.04/1M and shows output $0.00/1M. The model page gives max output 0 tokens and no output price. No per-request or per-evaluation fee was found. A launch promotion made Jev free until 2026-09-25 (secondary sources only). Free credit: 'a monthly included credit' that starts at the first request (https://vercel.com/docs/ai-gateway/pricing); buying credits ends it. Using free credit needs a valid payment method on the team (FAQ, error customer_verification_required, https://vercel.com/docs/ai-gateway/faq). The catalog row for Jev has no free-tier tag, so Jev's membership of the free-tier model subset is unconfirmed. Free-tier rate limits are lower and not published (https://vercel.com/docs/ai-gateway/rate-limits).",
+ "models": [
+  {
+   "id": "typesafe-ai/jev",
+   "name": "Jev",
+   "type": "evaluation",
+   "context_length": 32000,
+   "max_completion_tokens": 0,
+   "pricing": {
+    "prompt": "0.000000042",
+    "completion": "0"
+   },
+   "free_tier": "unconfirmed (no free tag in the catalog)"
+  }
+ ]
+}

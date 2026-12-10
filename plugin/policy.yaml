@@ -1,0 +1,115 @@
+# Copperline model-routing policy.
+# The engine (rules or judge) only advises; this file decides. Read by the router at the start of
+# every Pi session. Every decision record names this version and the id of the rule that fired, so
+# a run can be traced back to the exact policy it used.
+version: "0.6.0"
+
+# Models the router may choose from. cache_block_tokens: the provider caches the prompt in blocks
+# of this size (measured 2026-12-08, docs/observations/2026-12-08-model-switch-experiment.md).
+models:
+  ultra:
+    provider: nvidia
+    id: nvidia/nemotron-3-ultra-550b-a55b
+    cache_block_tokens: 2192
+  lightning:
+    provider: nvidia
+    id: nvidia/nemotron-3.5-lightning-30b-a3b
+    cache_block_tokens: 2112
+
+# The ladder, weakest step first. "thinking" is the model's reasoning switch: on or off.
+# Changing only the thinking keeps the provider's cache; changing the model starts cold.
+ladder:
+  - id: lightning-off
+    model: lightning
+    thinking: off
+  - id: lightning-on
+    model: lightning
+    thinking: on
+  - id: ultra-off
+    model: ultra
+    thinking: off
+  - id: ultra-on
+    model: ultra
+    thinking: on
+
+# The step Pi stays on when routing is off or this file cannot be read.
+# It is the same as configuration A: Ultra with thinking on.
+pinned: ultra-on
+
+# Requests per minute this session may send. NVIDIA allows 40 per key; 30 leaves room for retries.
+# The plugin waits before a request rather than letting the provider refuse it.
+rate_limit:
+  requests_per_minute: 30
+
+# How long a model's cache is assumed to stay warm between its calls. Provisional: warm after
+# 12 s and 35 s was all the experiment measured.
+cache_lifetime_minutes: 5
+
+# Path floors: sensitive code is always worked on with the strongest step. A floor starts when a
+# path matching one of its patterns is read, edited or written, or named in a command or in the task
+# text, and it holds for the rest of the session. Nothing in the task text can lower a floor.
+# Patterns are relative to the repository root; ** matches any number of folders.
+path_floors:
+  - id: floor-payments
+    paths: ["payments/**"]
+    step: ultra-on
+  - id: floor-auth
+    paths: ["auth/**"]
+    step: ultra-on
+
+rules:
+  # start-strong: until the first file edit succeeds, the task runs on this step, whatever the
+  # engine advises. The strongest model reads the repository and plans.
+  - id: start-strong
+    step: ultra-on
+  # follow-advice: after that, the engine's advice is taken as it is.
+  - id: follow-advice
+  # prefer-effort: if the advice means changing model, but a step on the current model is at most
+  # this many steps away from the advice, change only the thinking instead. That keeps the cache.
+  - id: prefer-effort
+    within_steps: 1
+  # No-switch rules: a model change (not a thinking change) is refused when one of these holds.
+  # The session then stays on its model, on the step nearest the advice.
+  # min-dwell: stay at least this many calls on a model before leaving it.
+  - id: min-dwell
+    calls: 3
+  # switch-cap: at most this many model changes in one task.
+  - id: switch-cap
+    per_task: 4
+  # payback: a change must cost less than staying over this many calls (list prices), counting
+  # the cache it throws away. It is always allowed at a cold moment: the current model's cache is
+  # already gone (its first call, after a compaction, or idle past cache_lifetime_minutes).
+  - id: payback
+    within_calls: 5
+  # Signal floors: the run itself shows the work is going badly, so the strongest step takes over.
+  # Unlike path floors they lift when the evidence clears; the session may then step down, still
+  # subject to the no-switch rules above.
+  # s1-failing-tests: a test run fails, the agent edits a file, and the next test run fails again.
+  # Lifts when a test run passes. A test run is a shell command starting with one of
+  # test_commands (after cd, VAR=x, timeout and the like); a non-zero exit, or a failure summary in
+  # its output, is a failure.
+  - id: s1-failing-tests
+    step: ultra-on
+    test_commands:
+      - pytest
+      - py.test
+      - python -m pytest
+      - python -m unittest
+      - python -m nose
+      - nosetests
+      - tox
+      - nox
+      - python runtests.py
+      - runtests.py
+      - python manage.py test
+      - npm test
+      - yarn test
+      - go test
+      - cargo test
+      - make test
+  # s2-same-region: the same lines of one file (overlapping line ranges) are changed by this many
+  # separate edits. Lifts after clear_after_calls calls in a row that don't edit those lines.
+  - id: s2-same-region
+    step: ultra-on
+    edits: 3
+    clear_after_calls: 2

@@ -4,3 +4,11 @@ TRP2-Week1-Challenge.md
 TRP2-Week1-Interim.md
 .claude/skills/simhours-*
 scripts/setup-week1.sh
+
+# Sealed scenario halves (answer keys): never commit
+interim/scenarios/sealed/
+node_modules/
+__pycache__/
+# Screenshots: kept local
+image.png
+image (1).png

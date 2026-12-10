@@ -12,3 +12,28 @@
 - [ ] Core test: dwell and switch cap hold
 - [ ] All costs are labelled as list-price estimates
 - [ ] The plugin contains no call that triggers compaction
+
+## Progress (2026-12-10)
+
+Built in policy 0.4.0: `plugin/prices.json` (from `pricing/openrouter-2026-12-08.json`, source and date per
+model), `plugin/src/core/estimator.ts`, rules `min-dwell` (3), `switch-cap` (4), `payback` (5 calls),
+`cache_lifetime_minutes: 5`, `cache_block_tokens` per model. A refused model change keeps the current model on
+its step nearest the advice. Tests in `plugin/test/pricing.test.ts`.
+
+Two design points found while testing:
+- Pi compacts between turns, after the next call was decided. On `session_compact` the core re-decides the pending
+  call at a cold moment (point `after_compaction`), and commands only what differs from the replaced decision.
+- The cache clock starts when the response ended (`message_end`), not at `turn_end` after the tools, so slow
+  tools can make an idle cold moment.
+
+Payback applies to every model change, step-ups too: a non-floor step-up to Ultra on a warm Lightning prefix is
+refused unless cold. Step-ups for quality come from floors (04, 05), which will bypass it ("never switch while a
+floor pins" is part of 04).
+
+- [x] Every decision record holds stay and switch estimates (`estimates`), with `refused` when a rule blocked
+- [x] Block-quantised cached estimate; first call on a new model and after compaction estimate 0 cached
+- [x] Payback refusal on a warm prefix, allowed at a cold moment (compaction and idle)
+- [x] Dwell and switch cap
+- [x] Labelled `basis: "list-price estimate, USD"`
+- [x] No call that triggers compaction (test greps the source)
+- [ ] Floors pin → no switch: with ticket 04

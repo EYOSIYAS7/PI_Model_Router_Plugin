@@ -1,0 +1,119 @@
+"""Harbor agents for configurations A, B and Best (load with --agent-import-path).
+
+Both subclass Harbor's own Pi agent, so A, B and Best install Pi, take the task and report usage
+in exactly the same way.
+
+- PinnedPi (A, B): registers both NVIDIA models with NVIDIA's thinking switch
+  (chat_template_kwargs.enable_thinking; NVIDIA ignores reasoning_effort, see
+  docs/observations/2026-12-08-model-switch-experiment.md) and list prices, and loads the plugin
+  with routing off: Pi stays on the model given with -m, and only the rate limit applies, so all
+  three configurations send requests at the same pace.
+- JudgePi: routing on with the judge engine (an LLM on Lightning, asked at task start), the same
+  policy. Run on one or two tuning tasks to show the engines swap; never reported as Best.
+- RouterPi (Best): the same with routing on. Decision records go to
+  /logs/agent/router/trace.jsonl, which Harbor copies back into the trial's agent/ folder.
+
+Needs --ak max_turns=<n>: the plugin rides on the max-turns extension file.
+"""
+
+from __future__ import annotations
+
+import os
+import shlex
+from pathlib import Path
+from typing import Any
+
+from harbor.agents.installed.pi import _CUSTOM_PROVIDER, _REMOTE_PI_CONFIG_DIR, Pi
+
+PLUGIN_DIR = Path(os.environ.get("ROUTER_PLUGIN_DIR", Path(__file__).resolve().parent.parent / "plugin"))
+REMOTE_PLUGIN_DIR = (_REMOTE_PI_CONFIG_DIR / "router").as_posix()
+REMOTE_TRACE_FILE = "/logs/agent/router/trace.jsonl"
+# Node + Pi 1.8.0 prepared on the host (bin/node, bin/pi, node_modules/). Copying it in replaces
+# Harbor's per-trial download of nvm, Node and Pi, which failed twice on a slow link.
+PI_BUNDLE = Path(os.environ.get("PI_BUNDLE", Path.home() / "Documents/week1/pi-bundle"))
+REMOTE_PI_BUNDLE = "/opt/pi-bundle"
+
+# List prices in $ per million tokens (pricing/ snapshots); Pi uses them for its cost block.
+MODELS = [
+    {
+        "id": "nvidia/nemotron-3-ultra-550b-a55b",
+        "reasoning": True,
+        "cost": {"input": 0.25, "output": 2.0, "cacheRead": 0.1, "cacheWrite": 0},
+    },
+    {
+        "id": "nvidia/nemotron-3.5-lightning-30b-a3b",
+        "reasoning": True,
+        "cost": {"input": 0.06, "output": 0.16, "cacheRead": 0.03, "cacheWrite": 0},
+    },
+]
+COMPAT = {
+    "thinkingFormat": "chat-template",
+    "chatTemplateKwargs": {"enable_thinking": {"$var": "thinking.enabled"}},
+}
+
+
+class PinnedPi(Pi):
+    ROUTING = "off"
+    ENGINE = "rules"
+
+    async def install(self, environment) -> None:
+        if not (PI_BUNDLE / "bin" / "pi").exists():
+            return await super().install(environment)
+        await environment.upload_dir(PI_BUNDLE, REMOTE_PI_BUNDLE)
+        await self.exec_as_root(environment, command=f"chmod -R a+rX {REMOTE_PI_BUNDLE}")
+        # Harbor runs Pi as `. ~/.nvm/nvm.sh; pi ...`, so a one-line nvm.sh puts the bundle on PATH.
+        await self.exec_as_agent(
+            environment,
+            command=(
+                "set -eu; mkdir -p ~/.nvm && "
+                f"echo 'export PATH={REMOTE_PI_BUNDLE}/bin:$PATH' > ~/.nvm/nvm.sh && "
+                ". ~/.nvm/nvm.sh && pi --version"
+            ),
+        )
+
+    def _build_custom_models_json(self, access, model_id: str) -> dict[str, Any] | None:
+        models_json = super()._build_custom_models_json(access, model_id)
+        if models_json is None:
+            return None
+        provider = models_json["providers"][_CUSTOM_PROVIDER]
+        built = provider["models"][0]
+        extra = {k: v for k, v in built.items() if k not in ("id", "reasoning", "cost")}
+        provider["models"] = [{**m, **extra} for m in MODELS]
+        provider["compat"] = COMPAT
+        return models_json
+
+    async def _write_max_turns_extension(self, environment, max_turns: int) -> str:
+        base_path = await super()._write_max_turns_extension(environment, max_turns)
+        await environment.upload_dir(PLUGIN_DIR, REMOTE_PLUGIN_DIR)
+        if environment.default_user is not None:
+            owner = shlex.quote(str(environment.default_user))
+            await self.exec_as_root(
+                environment, command=f"chown -R {owner} {shlex.quote(REMOTE_PLUGIN_DIR)}"
+            )
+        entry = (_REMOTE_PI_CONFIG_DIR / "router-entry.ts").as_posix()
+        await self._upload_config_text(
+            environment,
+            content=(
+                f'import maxTurns from "./{Path(base_path).name}";\n'
+                'import router from "./router/index.ts";\n'
+                f'process.env.ROUTER_TRACE_FILE ??= "{REMOTE_TRACE_FILE}";\n'
+                f'process.env.ROUTER_ROUTING ??= "{self.ROUTING}";\n'
+                f'process.env.ROUTER_ENGINE ??= "{self.ENGINE}";\n'
+                "export default function (pi: any) {\n"
+                "  router(pi);\n"
+                "  maxTurns(pi);\n"
+                "}\n"
+            ),
+            remote_path=entry,
+            filename="router-entry.ts",
+        )
+        return entry
+
+
+class RouterPi(PinnedPi):
+    ROUTING = "on"
+
+
+class JudgePi(PinnedPi):
+    ROUTING = "on"
+    ENGINE = "judge"
