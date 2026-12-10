@@ -4,13 +4,13 @@
 
 **Blocked by:** 03
 
-**Status:** ready-for-human (container check left)
+**Status:** done
 
 - [x] Core test: the `/route` text for a recorded event sequence names model, effort, rule and estimates for the last five decisions
 - [x] Core test: receipt figures follow from the decision records (cost split, cache hit rate, switches, pinned-to-A estimate)
 - [x] Core test: after `/route off`, every later call is on the pinned model and no routing decision is made until `/route on`
 - [x] The environment switch disables routing for a whole Harbor run
-- [ ] Container check: the receipt file is written at the end of the smoke task
+- [x] Container check: the receipt file is written at the end of the smoke task
 
 ## Progress (2026-12-10, late evening)
 
@@ -52,4 +52,12 @@ Design decisions (say so if you disagree):
   `agent_end` rewrites the file with the cumulative figures, matching the core's per-session ceilings.
 - No version bump: the policy file did not change (the handoff's rule). `PLUGIN_VERSION` stays 0.7.0.
 
-Left: the container check (receipt file written at the end of the smoke task). It costs a Harbor run.
+Container check (2026-12-10): `Best-Aunsiels__pyformlang-35-p070` (plugin and policy 0.7.0, rules engine),
+reward 1.0, 27 calls (10 Ultra, 17 Lightning). `agent/router/receipt.json` and `receipt.txt` were written next
+to the trace, and the receipt's text is in `agent/pi.txt` under `[router]`. Receipt: $0.0150 estimated (cached
+input $0.0035, uncached $0.0085, output $0.0029), cache hit rate 68%, 1 model switch, 1 thinking-only change,
+no breaches, pinned-to-A estimate $0.0309. `session_end.costUsd` matches. Every decision was applied. This is
+also the first container run on 0.6.0+/0.7.0: no signal floor, ceiling or latency breach fired (none expected).
+
+Tuning note: after its one edit (call 10) the run took 17 calls without another edit, so the rules engine
+advised Lightning·on ("N calls without a successful edit") from call 14 to the end. Worth a look in ticket 14.
