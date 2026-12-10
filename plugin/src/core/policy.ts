@@ -44,6 +44,9 @@ export interface Policy {
 		payback: { id: "payback"; withinCalls: number };
 		failingTests: { id: "s1-failing-tests"; step: Step; testCommands: string[] };
 		sameRegion: { id: "s2-same-region"; step: Step; edits: number; clearAfterCalls: number };
+		softCeiling: { id: "soft-ceiling"; usd: number };
+		hardCeiling: { id: "hard-ceiling"; usd: number; timesSoft: number };
+		latencyTarget: { id: "latency-target"; secondsPerCall: number; windowCalls: number };
 	};
 }
 
@@ -63,10 +66,18 @@ const RULE_KEYS: Record<string, string[]> = {
 	payback: ["id", "within_calls"],
 	"s1-failing-tests": ["id", "step", "test_commands"],
 	"s2-same-region": ["id", "step", "edits", "clear_after_calls"],
+	"soft-ceiling": ["id", "usd"],
+	"hard-ceiling": ["id", "times_soft"],
+	"latency-target": ["id", "seconds_per_call", "window_calls"],
 };
 
 function wholeNumber(v: unknown, where: string, min = 0): number {
 	if (typeof v !== "number" || !Number.isInteger(v) || v < min) throw new PolicyError(`${where} must be a whole number, ${min} or more`);
+	return v;
+}
+
+function positive(v: unknown, where: string): number {
+	if (typeof v !== "number" || !(v > 0) || !Number.isFinite(v)) throw new PolicyError(`${where} must be a positive number`);
 	return v;
 }
 
@@ -179,6 +190,11 @@ export function loadPolicy(text: string): Policy {
 	}
 	const regionEdits = wholeNumber(seen["s2-same-region"].edits, `rule "s2-same-region": edits`, 2);
 	const clearAfter = wholeNumber(seen["s2-same-region"].clear_after_calls, `rule "s2-same-region": clear_after_calls`, 1);
+	const softUsd = positive(seen["soft-ceiling"].usd, `rule "soft-ceiling": usd`);
+	const timesSoft = positive(seen["hard-ceiling"].times_soft, `rule "hard-ceiling": times_soft`);
+	if (timesSoft < 1) throw new PolicyError(`rule "hard-ceiling": times_soft must be 1 or more`);
+	const latencyS = positive(seen["latency-target"].seconds_per_call, `rule "latency-target": seconds_per_call`);
+	const latencyWindow = wholeNumber(seen["latency-target"].window_calls, `rule "latency-target": window_calls`, 1);
 
 	return {
 		version: raw.version,
@@ -198,6 +214,9 @@ export function loadPolicy(text: string): Policy {
 			payback: { id: "payback", withinCalls: horizon },
 			failingTests: { id: "s1-failing-tests", step: signalStep("s1-failing-tests"), testCommands: tests as string[] },
 			sameRegion: { id: "s2-same-region", step: signalStep("s2-same-region"), edits: regionEdits, clearAfterCalls: clearAfter },
+			softCeiling: { id: "soft-ceiling", usd: softUsd },
+			hardCeiling: { id: "hard-ceiling", usd: softUsd * timesSoft, timesSoft },
+			latencyTarget: { id: "latency-target", secondsPerCall: latencyS, windowCalls: latencyWindow },
 		},
 	};
 }

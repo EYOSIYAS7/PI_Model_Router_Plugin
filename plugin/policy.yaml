@@ -2,7 +2,7 @@
 # The engine (rules or judge) only advises; this file decides. Read by the router at the start of
 # every Pi session. Every decision record names this version and the id of the rule that fired, so
 # a run can be traced back to the exact policy it used.
-version: "0.6.0"
+version: "0.7.0"
 
 # Models the router may choose from. cache_block_tokens: the provider caches the prompt in blocks
 # of this size (measured 2026-12-08, docs/observations/2026-12-08-model-switch-experiment.md).
@@ -113,3 +113,22 @@ rules:
     step: ultra-on
     edits: 3
     clear_after_calls: 2
+  # Cost ceilings per task, at list prices (prices.json), counting every call the task made, the
+  # judge's included. The task is never stopped: a ceiling only limits which step it runs on, and
+  # floors always win over it. Every breach is recorded for the receipt.
+  # soft-ceiling: past this cost, the step may go down or stay but not up, unless a floor needs it.
+  # Provisional: the 2026-12-10 tuning tasks cost $0.005-0.025 routed (up to $0.07 priced all at
+  # Ultra); ticket 14 measures it on the tuning set.
+  - id: soft-ceiling
+    usd: 0.40
+  # hard-ceiling: past soft x times_soft, every call runs on the cheapest step the floors allow,
+  # whatever the engine advises. The change down is not subject to the no-switch rules.
+  - id: hard-ceiling
+    times_soft: 1.5
+  # latency-target: if the median seconds per call (request sent to response ended) over the last
+  # window_calls calls is above seconds_per_call, thinking is not turned on, unless a floor needs
+  # it. Latency never changes the model by itself. Provisional: tuning calls took about 4 s
+  # (median) with up to 22 s for one call.
+  - id: latency-target
+    seconds_per_call: 15
+    window_calls: 5

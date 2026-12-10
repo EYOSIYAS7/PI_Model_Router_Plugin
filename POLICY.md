@@ -1,6 +1,6 @@
 # Routing policy
 
-The routing policy is one file, [`plugin/policy.yaml`](plugin/policy.yaml), version **0.6.0**. This page explains
+The routing policy is one file, [`plugin/policy.yaml`](plugin/policy.yaml), version **0.7.0**. This page explains
 it line by line for readers who don't write code.
 
 ## How a decision is made
@@ -26,7 +26,7 @@ runs on half a policy.
 
 | Line in `policy.yaml` | What it means |
 |---|---|
-| `version: "0.6.0"` | The policy's version. Every decision record carries it. Change it whenever the file changes. |
+| `version: "0.7.0"` | The policy's version. Every decision record carries it. Change it whenever the file changes. |
 | `models:` `ultra`, `lightning` | The two models the router may use, both from NVIDIA: Nemotron 3 Ultra (strong, costly) and Nemotron 3.5 Lightning (fast, cheap). |
 | `cache_block_tokens: 2192` / `2112` | NVIDIA reuses ("caches") the start of a conversation it has seen before, in blocks of this many tokens. Cached tokens cost less. Measured on 2026-12-08. |
 | `ladder:` | The four steps, weakest first: **Lightning, thinking off → Lightning, thinking on → Ultra, thinking off → Ultra, thinking on**. "Thinking" makes the model reason before answering: slower and dearer, often better. |
@@ -53,6 +53,9 @@ rules (`plugin/test/policy-doc.test.ts`).
 | `floor-auth` | `paths: ["auth/**"]`, `step: ultra-on` | The same, for `auth/`. |
 | `s1-failing-tests` | `step: ultra-on`, `test_commands: [pytest, …]` | A signal floor. If a test run fails, the agent then changes a file, and the next test run fails too, every call uses Ultra with thinking on. It lifts as soon as a test run passes. A "test run" is a command that starts with one of the listed test commands (`pytest`, `python -m pytest`, `tox`, `npm test`, …); it failed if it ended with an error or its output reports failed tests. |
 | `s2-same-region` | `edits: 3`, `clear_after_calls: 2`, `step: ultra-on` | A signal floor. If 3 separate edits change the same lines of one file (their line ranges overlap), every call uses Ultra with thinking on. It lifts after 2 calls in a row that leave those lines alone. Rewriting a whole file doesn't count: only edits report which lines they changed. |
+| `soft-ceiling` | `usd: 0.40` | Once the task has cost $0.40 at list prices (every call so far, the judge's included), the step may stay or go down but not up, unless a floor requires it. The task is never stopped. Provisional: the first tuning tasks cost $0.005–0.025; it will be set from the tuning runs. |
+| `hard-ceiling` | `times_soft: 1.5` | Once the task has cost 1.5 × the soft ceiling ($0.60), every call uses the cheapest step the floors allow: Lightning with thinking off, or the floor's step while a floor is active. The move down is never refused by `min-dwell`, `switch-cap` or `payback`. The task is never stopped. |
+| `latency-target` | `seconds_per_call: 15`, `window_calls: 5` | If the median time per call over the last 5 calls (from sending the request to the end of the answer, rate-limit waits left out) is above 15 seconds, thinking is not switched on, unless a floor requires it. Latency never changes the model on its own. Provisional: tuning calls took about 4 seconds, with one of 22. |
 
 When a rule refuses a model change, the session stays on its current model, on the step nearest the advice.
 
@@ -62,6 +65,10 @@ evidence clears; after that the session can step back down, but only as the engi
 rules allow. A failed command on its own (say, a search that finds nothing) or a run of calls without a
 successful edit never raises a floor: the engine may advise a stronger step for them, nothing more.
 
+**Floors win over ceilings too.** The ceilings and the latency target hold a decision back first; a floor then
+lifts it to the floor's step if needed. Every breach (a ceiling passed, the latency target exceeded or back
+under) is written to the trace when it happens and listed again at the end of the task for the receipt.
+
 ## Costs
 
 Every cost the router computes is an estimate at list prices ([`plugin/prices.json`](plugin/prices.json), taken
@@ -69,8 +76,7 @@ from OpenRouter's published prices on 2026-12-08). The NVIDIA free trial used fo
 
 ## Not in this version yet
 
-These parts of the design are not in policy 0.6.0 (see `KNOWN_GAPS.md` when it exists):
+These parts of the design are not in policy 0.7.0 (see `KNOWN_GAPS.md` when it exists):
 
-- the cost ceiling per task and the latency target;
 - the fallback to Gemini when NVIDIA refuses;
 - sub-tasks.

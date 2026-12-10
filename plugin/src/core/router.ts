@@ -3,7 +3,7 @@
 // An engine gives advice (a step, a confidence, reasons); the policy settles the decision. Two
 // engines share one interface: the rules engine (Best) and the judge engine (judge.ts, an LLM on
 // Lightning). Swapping the engine changes nothing in the policy.
-// Not yet here (later tickets, same interface): ceilings, fallback, sub-tasks.
+// Not yet here (later tickets, same interface): fallback, sub-tasks.
 import { loadPolicy, PolicyError, type Policy, type Step } from "./policy.ts";
 import { pathMatches, repoRelative, textMentions } from "./floors.ts";
 import { overlaps, parsePatch, shiftRange, testResult, type LineRange } from "./signals.ts";
@@ -19,7 +19,7 @@ import {
 	type SwitchEstimate,
 } from "./estimator.ts";
 
-export const PLUGIN_VERSION = "0.6.0";
+export const PLUGIN_VERSION = "0.7.0";
 
 export interface Usage {
 	input: number;
@@ -102,6 +102,10 @@ export interface SessionFeatures {
 	/** Signal floors in force (s1-failing-tests, s2-same-region). */
 	signalFloors: string[];
 	currentStep: string;
+	/** The task's cost so far: list-price estimate, USD, the engine's own calls included. */
+	costUsd: number;
+	/** Median seconds per call over the latency window; null until the window is full. */
+	latencyMedianS: number | null;
 }
 
 /** Where a decision is made. "step_up_signal": a signal floor was raised by the call just made. Ticket 10 adds "subtask_start". */
@@ -174,7 +178,20 @@ interface Pending {
 	sent: { model: string | null; thinking: boolean | null } | null;
 	estimates: Estimates;
 	refused: { step: string; rule: string } | null;
+	/** Steps a ceiling or the latency target held the decision back from (floors still win). */
+	blocked: { rule: string; step: string }[];
 	floors: ActiveFloor[];
+}
+
+/** A ceiling or latency breach, kept for the receipt (ticket 07). */
+export interface Breach {
+	rule: "soft-ceiling" | "hard-ceiling" | "latency-target";
+	afterCall: number;
+	/** Cost so far (ceilings) or the median seconds per call (latency) when it was breached. */
+	value: number;
+	limit: number;
+	/** Latency only: the call after which the median came back under the target. */
+	clearedAfterCall?: number;
 }
 
 export interface ActiveFloor {
@@ -248,6 +265,63 @@ export function createRouter(opts: RouterOptions): Router {
 	let root: string | null = null;
 	type FloorEntry = ActiveFloor & { rank: number; stepRef: Step };
 	const floors = new Map<string, FloorEntry>(); // path floors: sticky; signal floors: until lifted
+	// Ceilings and latency (ticket 06).
+	let costUsd = 0;
+	const unpriced = new Set<string>(); // model ids with no list price: their calls count as $0
+	const callSeconds: number[] = []; // request sent to response ended, every call so far
+	let callStart: number | null = null; // the current call's first request, after any rate-limit wait
+	const breaches: Breach[] = [];
+
+	function addCost(model: string, u: Usage | null): void {
+		if (!u) return;
+		const pr = prices[model];
+		if (!pr) {
+			unpriced.add(model);
+			return;
+		}
+		costUsd += (u.input * pr.input + u.cacheRead * pr.cacheRead + u.cacheWrite * pr.input * pr.writePremium + u.output * pr.output) / 1e6;
+	}
+
+	function ceiling(p: Policy): "soft" | "hard" | null {
+		if (costUsd >= p.rules.hardCeiling.usd) return "hard";
+		if (costUsd >= p.rules.softCeiling.usd) return "soft";
+		return null;
+	}
+
+	function latencyMedian(p: Policy): number | null {
+		const w = p.rules.latencyTarget.windowCalls;
+		if (callSeconds.length < w) return null;
+		const last = callSeconds.slice(-w).sort((a, b) => a - b);
+		return w % 2 ? last[(w - 1) / 2] : (last[w / 2 - 1] + last[w / 2]) / 2;
+	}
+
+	const latencyBreached = (p: Policy): boolean => {
+		const m = latencyMedian(p);
+		return m !== null && m > p.rules.latencyTarget.secondsPerCall;
+	};
+
+	/** After a call: record a ceiling breach the first time, a latency breach each time it starts and clears. */
+	function checkBreaches(p: Policy, now: number): TraceRecord[] {
+		const out: TraceRecord[] = [];
+		const r = p.rules;
+		const open = (rule: Breach["rule"], value: number, limit: number) => {
+			const b: Breach = { rule, afterCall: call, value, limit };
+			breaches.push(b);
+			out.push({ type: "breach", ts: iso(now), ...b });
+		};
+		const c = ceiling(p);
+		if (c && !breaches.some((b) => b.rule === "soft-ceiling")) open("soft-ceiling", costUsd, r.softCeiling.usd);
+		if (c === "hard" && !breaches.some((b) => b.rule === "hard-ceiling")) open("hard-ceiling", costUsd, r.hardCeiling.usd);
+		const m = latencyMedian(p);
+		const lat = breaches.filter((b) => b.rule === "latency-target").at(-1);
+		const openLat = lat && lat.clearedAfterCall === undefined ? lat : null;
+		if (latencyBreached(p) && !openLat) open("latency-target", m!, r.latencyTarget.secondsPerCall);
+		else if (!latencyBreached(p) && openLat) {
+			openLat.clearedAfterCall = call;
+			out.push({ type: "breach_cleared", ts: iso(now), rule: openLat.rule, afterCall: call, value: m });
+		}
+		return out;
+	}
 
 	function raiseFloor(id: string, kind: ActiveFloor["kind"], step: Step, trigger: string, now: number): TraceRecord[] {
 		if (floors.has(id)) return [];
@@ -434,7 +508,8 @@ export function createRouter(opts: RouterOptions): Router {
 	 * - prefer-effort: if the advice means changing model but a step on the current model is within
 	 *   `within_steps` of it, that step instead: only the thinking changes, and the cache stays warm.
 	 * Then the no-switch rules (min-dwell, switch-cap, payback) may refuse a model change.
-	 * Floors (path and signal) then raise the step and bypass the no-switch rules; ceilings (06) to come.
+	 * Then (in decide) the ceilings and the latency target may hold the step back, floors (path and
+ * signal) raise it and bypass the no-switch rules, and the no-switch rules may refuse what is left.
 	 */
 	function settle(p: Policy, advice: Advice): { step: Step; rule: string } {
 		const r = p.rules;
@@ -462,6 +537,8 @@ export function createRouter(opts: RouterOptions): Router {
 			testsPassedYet,
 			signalFloors: [...floors.values()].filter((f) => f.kind === "signal").map((f) => f.id),
 			currentStep: current?.id ?? "none",
+			costUsd,
+			latencyMedianS: latencyMedian(p),
 		};
 		const steps = [...p.ladder].reverse().map((s) => s.id);
 		let advice: Advice;
@@ -475,7 +552,10 @@ export function createRouter(opts: RouterOptions): Router {
 			const out = await engine.advise({ point, features: inputs, taskText, steps });
 			advice = out.advice;
 			engineCall = out.call ?? null;
-			if (engineCall) records.push({ type: "engine_call", ts: iso(now), engine: engine.name, point, ...engineCall });
+			if (engineCall) {
+				records.push({ type: "engine_call", ts: iso(now), engine: engine.name, point, ...engineCall });
+				addCost(engineCall.model, engineCall.usage);
+			}
 			lastAdvice = advice;
 		} else {
 			advice = lastAdvice as Advice;
@@ -483,6 +563,30 @@ export function createRouter(opts: RouterOptions): Router {
 		pendingFrom = current;
 		callsOnModelBefore = callsOnModel;
 		let { step, rule } = settle(p, advice);
+		// Ceilings and latency next: they may hold the step back, but a floor (below) still wins.
+		const blocked: Pending["blocked"] = [];
+		const c = ceiling(p);
+		const softHolds = !!current && c === "soft";
+		const latencyHolds = !!current && !current.thinking && latencyBreached(p);
+		if (current && c === "hard") {
+			// The cheapest step; the floor clamp below lifts it to the floor's step if one is active.
+			if (step.id !== p.ladder[0].id) blocked.push({ rule: p.rules.hardCeiling.id, step: step.id });
+			step = p.ladder[0];
+			rule = p.rules.hardCeiling.id;
+		} else if (current && softHolds && step.rank > current.rank) {
+			blocked.push({ rule: p.rules.softCeiling.id, step: step.id });
+			step = current;
+			rule = p.rules.softCeiling.id;
+		}
+		if (current && latencyHolds && step.thinking) {
+			// Keep thinking off: the same model, thinking off. Latency never picks the model.
+			const off = p.ladder.find((s) => s.model.name === step.model.name && !s.thinking);
+			if (off) {
+				blocked.push({ rule: p.rules.latencyTarget.id, step: step.id });
+				step = off;
+				rule = p.rules.latencyTarget.id;
+			}
+		}
 		// Floors first: they win over the advice and over every no-switch rule. A floor binds when
 		// the step would otherwise be at or below it (advice that already equals it included), so
 		// the climb to a floor is never refused.
@@ -494,7 +598,9 @@ export function createRouter(opts: RouterOptions): Router {
 		}
 		const estimates = estimate(p, now, step);
 		let refused: Pending["refused"] = null;
-		if (current && !raisedByFloor && step.model.name !== current.model.name) {
+		// The hard ceiling's move down is not refused: it only ever moves to the cheapest step and holds.
+		const hardHold = c === "hard" && rule === p.rules.hardCeiling.id;
+		if (current && !raisedByFloor && !hardHold && step.model.name !== current.model.name) {
 			const by = refuses(p, estimates);
 			if (by) {
 				// Stay on this model, on its step nearest the one refused.
@@ -504,6 +610,8 @@ export function createRouter(opts: RouterOptions): Router {
 				step =
 					p.ladder
 						.filter((s) => s.model.name === current!.model.name && s.rank >= minRank)
+						// Staying must not undo what a ceiling or the latency target held back.
+						.filter((s) => (!softHolds || s.rank <= current!.rank) && (!latencyHolds || !s.thinking))
 						.sort((a, b) => Math.abs(a.rank - target.rank) - Math.abs(b.rank - target.rank) || b.rank - a.rank)[0] ?? step;
 				rule = by;
 			}
@@ -527,6 +635,7 @@ export function createRouter(opts: RouterOptions): Router {
 			sent: null,
 			estimates,
 			refused,
+			blocked,
 			floors: [...floors.values()].map(({ id, kind, step: s, sinceCall, trigger }) => ({ id, kind, step: s, sinceCall, trigger })),
 		};
 		if (switched || !current) {
@@ -547,7 +656,13 @@ export function createRouter(opts: RouterOptions): Router {
 		async handle(e: CoreEvent): Promise<StepResult> {
 			if (e.type === "before_request") {
 				if (pending && e.sent) pending.sent = e.sent;
-				return throttle(e.now);
+				const t = throttle(e.now);
+				// A call's latency starts at its first request, once any rate-limit wait is over.
+				if (policy && routing && callStart === null) {
+					const w = t.commands.find((x) => x.type === "wait");
+					callStart = e.now + (w && w.type === "wait" ? w.ms : 0);
+				}
+				return t;
 			}
 
 			if (e.type === "session_start") {
@@ -611,6 +726,11 @@ export function createRouter(opts: RouterOptions): Router {
 				// A task_start the adapter missed: decide now, so no call goes unrecorded.
 				if (!pending && call === 0 && decisions === 0) await decide(e.now, "task_start");
 				call += 1;
+				if (callStart !== null) {
+					callSeconds.push(Math.max(0, (e.respondedAt ?? e.now) - callStart) / 1000);
+					callStart = null;
+				}
+				if (e.served) addCost(e.served.id, e.usage);
 				const edited = e.tools.some((t) => EDIT_TOOLS.has(t.tool) && !t.isError);
 				const floorRecords: TraceRecord[] = [];
 				// Signal floors: the tools in the order they ran, so "an edit in between" is exact.
@@ -672,6 +792,7 @@ export function createRouter(opts: RouterOptions): Router {
 						sent: pending.sent,
 						estimates: pending.estimates,
 						refused: pending.refused,
+						blocked: pending.blocked,
 						floors: pending.floors,
 						served: e.served?.id ?? null,
 						applied: e.served
@@ -683,15 +804,27 @@ export function createRouter(opts: RouterOptions): Router {
 					decided.push(pending.id);
 					pending = null;
 				}
+				const breachRecords = checkBreaches(policy, e.now);
 				const next = await decide(e.now, signalRaised ? "step_up_signal" : "after_call");
-				return { commands: next.commands, records: [...records, ...floorRecords, ...next.records] };
+				return { commands: next.commands, records: [...records, ...floorRecords, ...breachRecords, ...next.records] };
 			}
 
 			// agent_end: the decision made after the last call never ran; it is not recorded.
 			pending = null;
 			return {
 				commands: [],
-				records: [{ type: "session_end", ts: iso(e.now), calls: call, decisions: decided }],
+				records: [
+					{
+						type: "session_end",
+						ts: iso(e.now),
+						calls: call,
+						decisions: decided,
+						// For the receipt (ticket 07): cost at list prices and every breach.
+						costUsd,
+						unpricedModels: [...unpriced],
+						flags: breaches.map((b) => ({ ...b })),
+					},
+				],
 			};
 		},
 	};
