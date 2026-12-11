@@ -44,9 +44,9 @@ export function createJudgeEngine(opts: JudgeOptions): Engine {
 	const now = opts.now ?? Date.now;
 	return {
 		name: "judge",
-		// Asked only at task start and when a signal floor is raised (a step-up signal). Sub-task
-		// start joins with ticket 10. Elsewhere its last advice stands.
-		consultedAt: ["task_start", "step_up_signal"],
+		// Asked only at task start, at a sub-task's start (on its spec) and when a signal floor is
+		// raised (a step-up signal). Elsewhere its last advice stands.
+		consultedAt: ["task_start", "step_up_signal", "subtask_start"],
 		callsLLM: true,
 		async advise(input) {
 			const strongest = input.steps[0];

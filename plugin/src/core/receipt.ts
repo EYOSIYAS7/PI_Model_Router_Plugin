@@ -18,6 +18,16 @@ export interface CallLog {
 	compactedBefore: boolean;
 	/** Routing was off for this call. */
 	routingOff: boolean;
+	/** A sub-task's call (its id): made by a child process, with its own context and cache. */
+	subtask?: string;
+}
+
+/** One sub-task, as the parent's receipt counts it. */
+export interface SubtaskLog {
+	id: string;
+	calls: number;
+	/** List-price estimate of the child's calls, its engine calls included. */
+	usd: number;
 }
 
 export interface EngineCallLog {
@@ -42,6 +52,8 @@ export interface Receipt {
 	basis: "list-price estimate, USD";
 	calls: number;
 	engineCalls: number;
+	/** Sub-tasks run, and their calls and cost (both already counted in calls and cost). */
+	subtasks: { count: number; calls: number; usd: number };
 	/** Agent calls by the model that served them. */
 	modelMix: { model: string; calls: number; share: number }[];
 	/** Agent calls by the ladder step their decision chose (routed calls only). */
@@ -75,6 +87,7 @@ export interface ReceiptInput {
 	/** The pinned step's model (configuration A): its id and cache block size. */
 	pinned: { id: string; cacheBlockTokens: number } | null;
 	cacheLifetimeMs: number;
+	subtasks?: SubtaskLog[];
 }
 
 const prompt = (u: Usage) => u.input + u.cacheRead + u.cacheWrite;
@@ -114,15 +127,18 @@ function pinnedEstimate(inp: ReceiptInput): number | null {
 	if (!p) return null;
 	const block = inp.pinned.cacheBlockTokens;
 	let usd = 0;
-	let prev: CallLog | null = null;
+	// Each context has its own cache: the session's, and each sub-task's.
+	const prevBy = new Map<string, CallLog>();
 	for (const c of inp.calls) {
 		if (!c.usage) continue;
+		const chain = c.subtask ?? "";
+		const prev = prevBy.get(chain) ?? null;
 		const total = prompt(c.usage);
 		const cold =
 			!prev || c.compactedBefore || (c.start !== null && prev.end !== null && c.start - prev.end > inp.cacheLifetimeMs);
 		const cached = cold ? 0 : Math.min(total, Math.floor(prompt(prev!.usage!) / block) * block);
 		usd += (cached * p.cacheRead + (total - cached) * p.input + c.usage.output * p.output) / 1e6;
-		prev = c;
+		prevBy.set(chain, c);
 	}
 	return usd;
 }
@@ -138,8 +154,11 @@ export function buildReceipt(inp: ReceiptInput): Receipt {
 	for (const c of inp.calls) {
 		const m = c.model ?? "unknown";
 		byModel.set(m, (byModel.get(m) ?? 0) + 1);
-		if (lastModel !== null && c.model !== null && c.model !== lastModel) modelSwitches += 1;
-		if (c.model !== null) lastModel = c.model;
+		// Switches are the session's own: a sub-task's calls run in another process.
+		if (!c.subtask) {
+			if (lastModel !== null && c.model !== null && c.model !== lastModel) modelSwitches += 1;
+			if (c.model !== null) lastModel = c.model;
+		}
 		if (c.model) agent = add(agent, split(c.model, c.usage, inp.prices, unpriced));
 		if (c.usage) {
 			cachedTokens += c.usage.cacheRead;
@@ -163,7 +182,7 @@ export function buildReceipt(inp: ReceiptInput): Receipt {
 		if (dec.effortChanged) effort += 1;
 	}
 	const off: Receipt["routingOff"] = [];
-	for (const c of inp.calls) {
+	for (const c of inp.calls.filter((x) => !x.subtask)) {
 		const open = off.at(-1);
 		if (c.routingOff && (!open || open.toCall !== null)) off.push({ fromCall: c.call, toCall: null });
 		if (c.routingOff && open && open.toCall === null) continue;
@@ -180,6 +199,11 @@ export function buildReceipt(inp: ReceiptInput): Receipt {
 		basis: "list-price estimate, USD",
 		calls: n,
 		engineCalls: inp.engineCalls.length,
+		subtasks: {
+			count: inp.subtasks?.length ?? 0,
+			calls: (inp.subtasks ?? []).reduce((a, x) => a + x.calls, 0),
+			usd: (inp.subtasks ?? []).reduce((a, x) => a + x.usd, 0),
+		},
 		modelMix: [...byModel].map(([model, calls]) => ({ model, calls, share: n ? calls / n : 0 })),
 		stepMix: [...steps].map(([step, calls]) => ({ step, calls })),
 		cost: { ...all, engine: engine.total },
@@ -210,6 +234,11 @@ export function receiptText(r: Receipt): string {
 		`Calls: ${r.calls}${r.engineCalls ? `, plus ${r.engineCalls} by the ${r.engine} engine` : ""}.`,
 		`Model mix: ${r.modelMix.map((m) => `${short(m.model)} ${m.calls} (${pct(m.share)})`).join(", ") || "none"}.`,
 	];
+	if (r.subtasks.count) {
+		lines.push(
+			`Sub-tasks: ${r.subtasks.count} (${r.subtasks.calls} calls, ${usd(r.subtasks.usd)}), included in the calls and costs here.`,
+		);
+	}
 	if (r.stepMix.length) lines.push(`Steps chosen: ${r.stepMix.map((s) => `${s.step} ${s.calls}`).join(", ")}.`);
 	lines.push(
 		`Estimated cost: ${usd(r.cost.total)} = cached input ${usd(r.cost.cachedInput)} + uncached input ${usd(r.cost.uncachedInput)} + output ${usd(r.cost.output)}` +

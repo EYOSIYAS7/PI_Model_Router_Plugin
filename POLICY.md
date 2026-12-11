@@ -1,6 +1,6 @@
 # Routing policy
 
-The routing policy is one file, [`plugin/policy.yaml`](plugin/policy.yaml), version **0.8.1**. This page explains
+The routing policy is one file, [`plugin/policy.yaml`](plugin/policy.yaml), version **0.9.0**. This page explains
 it line by line for readers who don't write code.
 
 ## How a decision is made
@@ -26,7 +26,7 @@ runs on half a policy.
 
 | Line in `policy.yaml` | What it means |
 |---|---|
-| `version: "0.8.1"` | The policy's version. Every decision record carries it. Change it whenever the file changes. |
+| `version: "0.9.0"` | The policy's version. Every decision record carries it. Change it whenever the file changes. |
 | `models:` `ultra`, `lightning` | The two models the router may use, both from NVIDIA: Nemotron 3 Ultra (strong, costly) and Nemotron 3.5 Lightning (fast, cheap). |
 | `cache_block_tokens: 2192` / `2112` | NVIDIA reuses ("caches") the start of a conversation it has seen before, in blocks of this many tokens. Cached tokens cost less. Measured on 2026-12-08. |
 | `ladder:` | The four steps, weakest first: **Lightning, thinking off → Lightning, thinking on → Ultra, thinking off → Ultra, thinking on**. "Thinking" makes the model reason before answering: slower and dearer, often better. |
@@ -57,6 +57,7 @@ rules (`plugin/test/policy-doc.test.ts`).
 | `hard-ceiling` | `times_soft: 1.5` | Once the task has cost 1.5 × the soft ceiling ($0.60), every call uses the cheapest step the floors allow: Lightning with thinking off, or the floor's step while a floor is active. The move down is never refused by `min-dwell`, `switch-cap` or `payback`. The task is never stopped. |
 | `latency-target` | `seconds_per_call: 15`, `window_calls: 5` | If the median time per call over the last 5 calls (from sending the request to the end of the answer, rate-limit waits left out) is above 15 seconds, thinking is not switched on, unless a floor requires it. Latency never changes the model on its own. Provisional: tuning calls took about 4 seconds, with one of 22. |
 | `fallback` | `provider: google`, `model: gemini-3.5-flash-lite`, `retry_minutes: 2`, `requests_per_minute: 12`, `tokens_per_minute: 200000`, `counts_as: ultra-on` | When NVIDIA refuses a call (too many requests, or a server error), Pi tries again after a pause. If Lightning was refused, the next try goes to Ultra (same thinking setting), unless a cost ceiling holds the step down; then it waits for Lightning. If Ultra keeps being refused for 2 minutes, the task goes on on Google's Gemini 3.5 Flash-Lite for the rest of the task. Gemini counts as meeting an Ultra·on floor, so a fallback never drops sensitive work to a weaker step; its thinking setting is never changed, and it has its own limits of 12 calls and 200,000 prompt tokens a minute (Google's free tier allows 15 calls and 250,000 input tokens, cached ones included; going over the token limit ends the run, because Pi does not retry that refusal). Before each Gemini call the router estimates its prompt size and waits until it fits. Gemini is never chosen for any other reason: it costs more than Ultra (ADR 0001). To make Gemini accept a conversation started on NVIDIA, the router adds a placeholder signature to the earlier tool calls in that request; this was seen to work on 2026-12-08 but Google does not document it. |
+| `subtask` | `start_strong: false`, `max_calls: 30` | The agent may hand a self-contained piece of work to a fresh Pi process with the `delegate` tool. Its spec must give the goal, the relevant files, the facts already established, the constraints and when it is done; a spec missing any of them is refused and nothing runs. The start of a sub-task is a "cold moment" (the new process has no cache), so the step it starts on is not refused by `min-dwell`, `switch-cap` or `payback`, and the main session's own routing is not touched. The engine advises on the spec; `start-strong` does not apply (the spec is the plan), so without a floor the rules engine starts it on Lightning with thinking on. The cost ceilings count the whole task so far. The sub-task inherits every floor in force (path and signal), held until it ends, and a path the spec names (say `payments/`) raises that floor for it; nothing in the spec can lower one. Sub-tasks run one at a time, share the main session's rate budget, are stopped after 30 calls, and their calls and cost are added to the main session's totals and receipt. |
 
 When a rule refuses a model change, the session stays on its current model, on the step nearest the advice.
 
@@ -74,9 +75,3 @@ under) is written to the trace when it happens and listed again at the end of th
 
 Every cost the router computes is an estimate at list prices ([`plugin/prices.json`](plugin/prices.json), taken
 from OpenRouter's published prices on 2026-12-08). The NVIDIA free trial used for these runs charges nothing.
-
-## Not in this version yet
-
-These parts of the design are not in policy 0.8.1 (see `KNOWN_GAPS.md` when it exists):
-
-- sub-tasks.

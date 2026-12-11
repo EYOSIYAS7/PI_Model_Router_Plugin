@@ -48,6 +48,7 @@ export interface Policy {
 		hardCeiling: { id: "hard-ceiling"; usd: number; timesSoft: number };
 		latencyTarget: { id: "latency-target"; secondsPerCall: number; windowCalls: number };
 		fallback: Fallback;
+		subtask: { id: "subtask"; startStrong: boolean; maxCalls: number };
 	};
 }
 
@@ -86,6 +87,7 @@ const RULE_KEYS: Record<string, string[]> = {
 	"hard-ceiling": ["id", "times_soft"],
 	"latency-target": ["id", "seconds_per_call", "window_calls"],
 	fallback: ["id", "provider", "model", "retry_minutes", "requests_per_minute", "tokens_per_minute", "counts_as"],
+	subtask: ["id", "start_strong", "max_calls"],
 };
 
 function wholeNumber(v: unknown, where: string, min = 0): number {
@@ -222,6 +224,9 @@ export function loadPolicy(text: string): Policy {
 	const fbTpm = wholeNumber(fb.tokens_per_minute, `rule "fallback": tokens_per_minute`, 1);
 	const countsAsKey = fb.counts_as;
 	if (typeof countsAsKey !== "string" || !steps[countsAsKey]) throw new PolicyError(`rule "fallback": counts_as names an unknown step`);
+	const sub = seen.subtask;
+	if (typeof sub.start_strong !== "boolean") throw new PolicyError(`rule "subtask": start_strong must be true or false`);
+	const subMax = wholeNumber(sub.max_calls, `rule "subtask": max_calls`, 1);
 
 	return {
 		version: raw.version,
@@ -253,6 +258,7 @@ export function loadPolicy(text: string): Policy {
 				tokensPerMinute: fbTpm,
 				countsAs: steps[countsAsKey],
 			},
+			subtask: { id: "subtask", startStrong: sub.start_strong, maxCalls: subMax },
 		},
 	};
 }

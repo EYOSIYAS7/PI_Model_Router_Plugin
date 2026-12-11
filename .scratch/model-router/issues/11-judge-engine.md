@@ -21,7 +21,8 @@ strongest step with the error recorded. Its call waits under the session rate li
 
 - [x] Core test (judge stubbed): same event sequence, either engine, same policy; only advice differs
 - [x] Core test: injected sentence cannot take a floored session below its floor (`floors.test.ts`, ticket 04)
-- [~] Judge called only at its decision points (counted in a test) — task start and step-up signals (05,
-      `signals.test.ts`); sub-task start (10) to add
+- [x] Judge called only at its decision points (counted in a test) — task start and step-up signals (05,
+      `signals.test.ts`); sub-task start (10, `subtasks.test.ts`, 2026-12-11: on the spec text; a child does
+      not ask it again for its first call)
 - [~] Judge usage in the decision record — done; receipt waits for 07
 - Revisit after 03: the judge's advice must go through the full policy band (dwell, payback, ceilings).

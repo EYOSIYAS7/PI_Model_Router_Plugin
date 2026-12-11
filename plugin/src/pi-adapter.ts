@@ -18,6 +18,14 @@
 //                           rate-budget-google.json next to the trace file. Inherited the same way.
 //   ROUTER_FORCE_FALLBACK_AFTER=<n>  container check only: after call n, act as if NVIDIA had refused
 //                           for the whole retry time and fall back to Gemini.
+//   ROUTER_SUBTASK          set by the plugin for a sub-task's child process only (ticket 10): the
+//                           parent's decision and the floors the child inherits (JSON). A child has no
+//                           delegate tool (one level of sub-tasks).
+//
+// Tool: delegate (ticket 10), registered when routing is on at load (Best, Judge), so that A and B
+// stay plain Pi. It hands a spec to a child Pi process (subtask-runner.ts), one at a time; the
+// child's trace is trace-subtask-<id>.jsonl next to this one, and its usage is added to this
+// session with pi.appendUsage.
 //
 // The fallback model (Gemini) is Pi's built-in "google" provider: GEMINI_API_KEY must be in Pi's
 // environment, or setModel refuses it (an "error" record says so).
@@ -26,7 +34,10 @@
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { createRouter, rulesEngine, type Command, type CoreEvent, type Engine, type StepResult, type TraceRecord } from "./core/router.ts";
+import { Type } from "typebox";
+import { createRouter, rulesEngine, type Command, type CoreEvent, type Engine, type StepResult, type SubtaskSeed, type TraceRecord } from "./core/router.ts";
+import { loadPolicy } from "./core/policy.ts";
+import { engineCallsIn, runChild, serialQueue } from "./subtask-runner.ts";
 import { createJudgeEngine } from "./core/judge.ts";
 import { fileBudget } from "./rate-file.ts";
 
@@ -123,6 +134,14 @@ export default function routerExtension(pi: any): void {
 	const budget = fileBudget(rateFile);
 	const fallbackRateFile = (process.env.ROUTER_FALLBACK_RATE_FILE ??= join(dirname(file), "rate-budget-google.json"));
 	const forced = Number(process.env.ROUTER_FORCE_FALLBACK_AFTER);
+	let seed: SubtaskSeed | undefined;
+	if (process.env.ROUTER_SUBTASK) {
+		try {
+			seed = JSON.parse(process.env.ROUTER_SUBTASK);
+		} catch {
+			seed = undefined; // a broken seed: the child routes as a new task (start-strong, Ultra·on)
+		}
+	}
 	const router = createRouter({
 		policyText,
 		fallbackPinned: PINNED,
@@ -132,6 +151,7 @@ export default function routerExtension(pi: any): void {
 		budget,
 		fallbackBudget: fileBudget(fallbackRateFile),
 		forceFallbackAfterCall: Number.isInteger(forced) && forced > 0 ? forced : undefined,
+		subtask: seed,
 	});
 	let respondedAt: number | undefined; // when the last assistant message ended
 	let compactReason: string | null = null;
@@ -193,6 +213,107 @@ export default function routerExtension(pi: any): void {
 		}
 		if (out.text) show(out.text, ctx);
 		return out;
+	}
+
+	// Sub-tasks (ticket 10): one child at a time, whatever Pi's parallel tool execution does.
+	const oneAtATime = serialQueue();
+	let maxCalls = 30;
+	try {
+		maxCalls = loadPolicy(policyText).rules.subtask.maxCalls;
+	} catch {
+		// the core reports the policy error; the default cap stands
+	}
+	if (routing && !seed) {
+		const listOrText = (description: string) => Type.Union([Type.String(), Type.Array(Type.String())], { description });
+		pi.registerTool({
+			name: "delegate",
+			label: "Delegate",
+			description:
+				"Hand a self-contained piece of work to a fresh agent that does not see this conversation, only the spec you write. " +
+				"It works in the same repository and returns its final report. Every field is required and must not be empty. " +
+				"Sub-tasks run one at a time.",
+			promptSnippet: "Hand a self-contained piece of work, with a written spec, to a fresh agent",
+			promptGuidelines: [
+				"Use delegate for a self-contained piece of work (say, writing a test, or checking one module) whose spec you can write in full; the delegate agent knows only what the spec says.",
+			],
+			parameters: Type.Object({
+				goal: Type.String({ description: "What the sub-task must achieve" }),
+				relevant_files: listOrText("Files the sub-task should read or change, relative to the repository root"),
+				facts: listOrText("Facts already established, so the sub-task does not rediscover them"),
+				constraints: listOrText("What it must not do or change"),
+				done_when: Type.String({ description: "How the sub-task knows it is done (say, a test command that passes)" }),
+			}),
+			async execute(_id: string, params: Record<string, unknown>, signal: AbortSignal | undefined, onUpdate: any, ctx: any) {
+				return oneAtATime(() => delegate(params ?? {}, signal, onUpdate, ctx));
+			},
+		});
+		// A refused spec or a failed child is an error result for the agent.
+		pi.on("tool_result", (e: any) => {
+			if (e.toolName === "delegate" && e.details?.isError) return { isError: true };
+		});
+	}
+
+	async function delegate(spec: Record<string, unknown>, signal: AbortSignal | undefined, onUpdate: any, ctx: any) {
+		const start = await step({ type: "subtask_start", now: Date.now(), spec }, ctx);
+		const s = start.subtask;
+		if (!s || !s.ok) {
+			return { content: [{ type: "text", text: start.text ?? "delegate refused" }], details: { isError: true, missing: s?.ok === false ? s.missing : [] } };
+		}
+		// The child's model, under the provider the session uses now (Harbor: harbor-endpoint).
+		const reg = ctx.modelRegistry;
+		const cur = ctx.model?.provider;
+		const model =
+			(cur ? reg?.find(cur, s.model.id) : undefined) ?? reg?.find(s.model.provider, s.model.id) ?? reg?.getAll().find((m: any) => m.id === s.model.id);
+		const childTrace = join(dirname(file), basename(file).replace(/\.jsonl$/, "") + `-subtask-${s.id}.jsonl`);
+		const env: NodeJS.ProcessEnv = { ...process.env, ROUTER_TRACE_FILE: childTrace, ROUTER_SUBTASK: JSON.stringify(s.seed) };
+		delete env.ROUTER_RECEIPT_FILE; // the child's receipt goes next to its own trace
+		delete env.ROUTER_FORCE_FALLBACK_AFTER;
+		onUpdate?.({ content: [{ type: "text", text: `sub-task ${s.id} running on ${s.model.id}, thinking ${s.thinking ? "on" : "off"}` }], details: {} });
+		const r = await runChild({
+			cwd: ctx.cwd ?? process.cwd(),
+			provider: model?.provider ?? s.model.provider,
+			model: s.model.id,
+			thinking: s.thinking ? THINKING_ON : "off",
+			prompt: s.prompt,
+			extension: join(here, "..", "index.ts"),
+			env,
+			maxCalls,
+			signal,
+		});
+		// The child's calls in this session's totals (Pi's footer, /session) as well as the router's.
+		for (const m of [...r.calls, ...r.failed]) {
+			if (!m.usage) continue;
+			try {
+				pi.appendUsage({ kind: "subtask", provider: m.provider, model: m.model, usage: m.usage, note: s.id });
+			} catch (e) {
+				write([{ type: "error", ts: new Date().toISOString(), what: "appendUsage failed", subtask: s.id, error: String((e as Error)?.message ?? e) }]);
+			}
+		}
+		const norm = (m: { model: string; usage: any }) => ({
+			model: m.model,
+			usage: m.usage ? { input: m.usage.input ?? 0, output: m.usage.output ?? 0, cacheRead: m.usage.cacheRead ?? 0, cacheWrite: m.usage.cacheWrite ?? 0 } : null,
+		});
+		await step(
+			{
+				type: "subtask_end",
+				now: Date.now(),
+				id: s.id,
+				status: r.status,
+				calls: r.calls.map(norm),
+				failedAttempts: r.failed.map(norm),
+				engineCalls: engineCallsIn(childTrace),
+				error: r.error,
+				outputChars: r.finalText.length,
+				trace: basename(childTrace),
+			},
+			ctx,
+		);
+		const report = r.finalText.length > 50_000 ? r.finalText.slice(0, 50_000) + "\n[report cut at 50,000 characters]" : r.finalText;
+		const text =
+			r.status === "completed"
+				? report || "(the sub-task ended without a report)"
+				: `The sub-task ${r.status}: ${r.error ?? "no reason given"}.${report ? `\nIts last report:\n${report}` : ""}`;
+		return { content: [{ type: "text", text }], details: { isError: r.status !== "completed", subtask: s.id, calls: r.calls.length } };
 	}
 
 	pi.registerCommand("route", {

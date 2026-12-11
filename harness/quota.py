@@ -38,8 +38,14 @@ def calls_in_job(job: Path) -> Counter:
                 continue
             if m.get("role") == "assistant" and m.get("usage"):
                 calls[m.get("model", "?")] += 1
-    # The judge engine calls Lightning outside Pi's session: count its engine_call records too.
-    for f in job.glob("*/agent/router/trace.jsonl"):
+            # A sub-task's child runs without a session: the plugin adds each of its calls to the
+            # parent's session as a usage entry (pi.appendUsage, kind "subtask").
+            e = json.loads(line)
+            if e.get("type") == "usage" and e.get("kind") == "subtask":
+                calls[e.get("model", "?")] += 1
+    # The judge engine calls Lightning outside Pi's session: count its engine_call records too,
+    # in the session's trace and in each sub-task's (trace-subtask-<id>.jsonl).
+    for f in job.glob("*/agent/router/trace*.jsonl"):
         for line in f.read_text().splitlines():
             r = json.loads(line)
             # Count calls that reached the provider: a usage block, or an HTTP error reply.

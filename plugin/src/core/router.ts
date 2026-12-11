@@ -8,12 +8,14 @@
 // refusals are retried for the policy's retry_minutes, then the task goes on on the fallback model
 // (Gemini, ADR 0001), whose requests get a placeholder thought signature (the `sign_tool_calls`
 // command, issued only then).
-// Not yet here (later tickets, same interface): sub-tasks.
+// Sub-tasks (ticket 10): the parent's core checks a `delegate` spec and decides the child's step at
+// a cold moment; the child's core (RouterOptions.subtask) starts from that decision with every
+// floor inherited; the child's usage comes back with `subtask_end`.
 import { loadPolicy, PolicyError, type ModelRef, type Policy, type Step } from "./policy.ts";
 import { pathMatches, repoRelative, textMentions } from "./floors.ts";
 import { overlaps, parsePatch, shiftRange, testResult, type LineRange } from "./signals.ts";
 import { backoffMs, memoryBudget, type RateBudget } from "./rate-budget.ts";
-import { buildReceipt, decisionText, receiptText, stepName, type CallLog, type EngineCallLog } from "./receipt.ts";
+import { buildReceipt, decisionText, receiptText, stepName, type CallLog, type EngineCallLog, type SubtaskLog } from "./receipt.ts";
 import {
 	coldReason,
 	estimateStay,
@@ -26,7 +28,7 @@ import {
 	type SwitchEstimate,
 } from "./estimator.ts";
 
-export const PLUGIN_VERSION = "0.8.1";
+export const PLUGIN_VERSION = "0.9.0";
 
 export interface Usage {
 	input: number;
@@ -92,6 +94,26 @@ export type CoreEvent =
 	| { type: "provider_response"; now: number; status: number; retryAfterMs?: number | null }
 	/** The engineer typed `/route [off|on|status]`. */
 	| { type: "route"; now: number; args: string }
+	/** The agent called `delegate` with this spec (the tool's arguments, unchecked). */
+	| { type: "subtask_start"; now: number; spec: Record<string, unknown> }
+	/** The child process ended; its calls as its JSON event stream reported them. */
+	| {
+			type: "subtask_end";
+			now: number;
+			id: string;
+			status: "completed" | "failed" | "aborted";
+			/** Each answered call: the model that served it and its usage. */
+			calls: { model: string; usage: Usage | null }[];
+			/** Failed attempts (Pi retried them): usage only, if any. */
+			failedAttempts?: { model: string; usage: Usage | null }[];
+			/** The child's engine calls (the judge's), from the child's trace. */
+			engineCalls?: { model: string; usage: Usage | null }[];
+			error?: string;
+			/** Length of the child's final text, which goes back to the parent as the tool result. */
+			outputChars: number;
+			/** The child's own trace file. */
+			trace?: string;
+	  }
 	| { type: "agent_end"; now: number };
 
 export type Command =
@@ -117,9 +139,27 @@ export type TraceRecord = Record<string, unknown> & { type: string };
 export interface StepResult {
 	commands: Command[];
 	records: TraceRecord[];
-	/** For the engineer's console: the `/route` answer, or the receipt at agent_end. */
+	/** For the engineer's console: the `/route` answer, or the receipt at agent_end. Or why a spec was rejected. */
 	text?: string;
+	/** The answer to `subtask_start`: run the child with this, or tell the agent what is missing. */
+	subtask?: { ok: true; id: string; seed: SubtaskSeed; model: { provider: string; id: string }; thinking: boolean; prompt: string } | { ok: false; missing: string[] };
 }
+
+/** What the parent's core hands to the child's core (RouterOptions.subtask). */
+export interface SubtaskSeed {
+	id: string;
+	/** The step decided for the child's first call (a ladder step id; "pinned" if the policy failed). */
+	step: string;
+	rule: string;
+	advice: Advice;
+	/** Every floor the child inherits (the parent's, and any the spec names): held for the whole sub-task. */
+	floors: ActiveFloor[];
+	/** The task's cost so far (the parent's): counts against the ceilings, not in the child's receipt. */
+	costUsd: number;
+}
+
+/** The fields every spec must have (story 33), as the delegate tool names them. */
+export const SPEC_FIELDS = ["goal", "relevant_files", "facts", "constraints", "done_when"] as const;
 
 /** What every engine sees. */
 export interface SessionFeatures {
@@ -139,10 +179,15 @@ export interface SessionFeatures {
 	costUsd: number;
 	/** Median seconds per call over the latency window; null until the window is full. */
 	latencyMedianS: number | null;
+	/** Deciding for a sub-task (its start, or inside the child): a spec gives the plan. */
+	subtask: boolean;
 }
 
-/** Where a decision is made. "step_up_signal": a signal floor was raised by the call just made. Ticket 10 adds "subtask_start". */
-export type DecisionPoint = "task_start" | "after_call" | "after_compaction" | "step_up_signal";
+/**
+ * Where a decision is made. "step_up_signal": a signal floor was raised by the call just made.
+ * "subtask_start": the step a sub-task starts on (a cold moment), decided in the parent.
+ */
+export type DecisionPoint = "task_start" | "after_call" | "after_compaction" | "step_up_signal" | "subtask_start";
 
 export interface EngineInput {
 	point: DecisionPoint;
@@ -181,10 +226,15 @@ export const NO_PROGRESS_CALLS = 3;
 
 export const rulesEngine: Engine = {
 	name: "rules",
-	consultedAt: ["task_start", "after_call", "after_compaction", "step_up_signal"],
+	consultedAt: ["task_start", "after_call", "after_compaction", "step_up_signal", "subtask_start"],
 	async advise({ features: f }) {
 		if (f.signalFloors.length) {
 			return { advice: { step: "ultra-on", confidence: 0.8, reasons: [`signal floor: ${f.signalFloors.join(", ")}`] } };
+		}
+		if (f.successfulEdits === 0 && f.subtask) {
+			return {
+				advice: { step: "lightning-on", confidence: 0.6, reasons: ["a sub-task: its spec gives the plan; thinking on for the fresh context"] },
+			};
 		}
 		if (f.successfulEdits === 0) {
 			return { advice: { step: "ultra-on", confidence: 0.9, reasons: ["no successful edit yet: still reading and planning"] } };
@@ -235,6 +285,8 @@ export interface ActiveFloor {
 	id: string;
 	/** Path floors hold for the session; signal floors lift when their evidence clears. */
 	kind: "path" | "signal";
+	/** Inherited from the parent session (a sub-task): held for the whole sub-task, whatever its kind. */
+	inherited?: boolean;
 	step: string;
 	/** The call after which it started (0 = from the task text). */
 	sinceCall: number;
@@ -272,6 +324,8 @@ export interface RouterOptions {
 	 * had refused for the whole retry time, and fall back.
 	 */
 	forceFallbackAfterCall?: number;
+	/** This router runs in a sub-task's child process: it starts from the parent's decision (ticket 10). */
+	subtask?: SubtaskSeed;
 }
 
 export interface Router {
@@ -339,6 +393,12 @@ export function createRouter(opts: RouterOptions): Router {
 	const engineLog: EngineCallLog[] = [];
 	const decisionRecords: TraceRecord[] = [];
 	let compactedSinceCall = false;
+	// Sub-tasks (ticket 10). In the parent: the ones started and ended. In a child: the seed.
+	const seed = opts.subtask ?? null;
+	const costBase = seed?.costUsd ?? 0; // the parent's cost so far: counts against the ceilings only
+	let subtaskCount = 0;
+	const subtasksStarted = new Map<string, { spec: Record<string, unknown>; decision: Record<string, unknown>; startedAt: number }>();
+	const subtaskLog: SubtaskLog[] = [];
 
 	function addCost(model: string, u: Usage | null): void {
 		if (!u) return;
@@ -351,8 +411,9 @@ export function createRouter(opts: RouterOptions): Router {
 	}
 
 	function ceiling(p: Policy): "soft" | "hard" | null {
-		if (costUsd >= p.rules.hardCeiling.usd) return "hard";
-		if (costUsd >= p.rules.softCeiling.usd) return "soft";
+		const task = costUsd + costBase;
+		if (task >= p.rules.hardCeiling.usd) return "hard";
+		if (task >= p.rules.softCeiling.usd) return "soft";
 		return null;
 	}
 
@@ -378,8 +439,8 @@ export function createRouter(opts: RouterOptions): Router {
 			out.push({ type: "breach", ts: iso(now), ...b });
 		};
 		const c = ceiling(p);
-		if (c && !breaches.some((b) => b.rule === "soft-ceiling")) open("soft-ceiling", costUsd, r.softCeiling.usd);
-		if (c === "hard" && !breaches.some((b) => b.rule === "hard-ceiling")) open("hard-ceiling", costUsd, r.hardCeiling.usd);
+		if (c && !breaches.some((b) => b.rule === "soft-ceiling")) open("soft-ceiling", costUsd + costBase, r.softCeiling.usd);
+		if (c === "hard" && !breaches.some((b) => b.rule === "hard-ceiling")) open("hard-ceiling", costUsd + costBase, r.hardCeiling.usd);
 		const m = latencyMedian(p);
 		const lat = breaches.filter((b) => b.rule === "latency-target").at(-1);
 		const openLat = lat && lat.clearedAfterCall === undefined ? lat : null;
@@ -391,16 +452,16 @@ export function createRouter(opts: RouterOptions): Router {
 		return out;
 	}
 
-	function raiseFloor(id: string, kind: ActiveFloor["kind"], step: Step, trigger: string, now: number): TraceRecord[] {
+	function raiseFloor(id: string, kind: ActiveFloor["kind"], step: Step, trigger: string, now: number, inherited = false): TraceRecord[] {
 		if (floors.has(id)) return [];
-		floors.set(id, { id, kind, step: step.id, sinceCall: call, trigger, rank: step.rank, stepRef: step });
-		return [{ type: "floor", ts: iso(now), id, kind, step: step.id, afterCall: call, trigger }];
+		floors.set(id, { id, kind, step: step.id, sinceCall: call, trigger, rank: step.rank, stepRef: step, ...(inherited ? { inherited } : {}) });
+		return [{ type: "floor", ts: iso(now), id, kind, step: step.id, afterCall: call, trigger, ...(inherited ? { inherited } : {}) }];
 	}
 
-	/** Only signal floors lift; path floors hold for the session. */
+	/** Only signal floors lift; path floors hold for the session, inherited floors for the sub-task. */
 	function liftFloor(id: string, reason: string, now: number): TraceRecord[] {
 		const f = floors.get(id);
-		if (!f || f.kind !== "signal") return [];
+		if (!f || f.kind !== "signal" || f.inherited) return [];
 		floors.delete(id);
 		return [{ type: "floor_lifted", ts: iso(now), id, afterCall: call, sinceCall: f.sinceCall, reason }];
 	}
@@ -600,13 +661,13 @@ export function createRouter(opts: RouterOptions): Router {
 	 * Then (in decide) the ceilings and the latency target may hold the step back, floors (path and
  * signal) raise it and bypass the no-switch rules, and the no-switch rules may refuse what is left.
 	 */
-	function settle(p: Policy, advice: Advice): { step: Step; rule: string } {
+	function settle(p: Policy, advice: Advice, edits = successfulEdits, from: Step | null = current, inSubtask = !!seed): { step: Step; rule: string } {
 		const r = p.rules;
-		if (successfulEdits === 0) return { step: r.startStrong.step, rule: r.startStrong.id };
+		if (edits === 0 && (!inSubtask || r.subtask.startStrong)) return { step: r.startStrong.step, rule: r.startStrong.id };
 		const advised = p.steps[advice.step] ?? p.pinned;
-		if (current && advised.model.name !== current.model.name) {
+		if (from && advised.model.name !== from.model.name) {
 			const near = p.ladder
-				.filter((s) => s.model.name === current!.model.name && Math.abs(s.rank - advised.rank) <= r.preferEffort.withinSteps)
+				.filter((s) => s.model.name === from.model.name && Math.abs(s.rank - advised.rank) <= r.preferEffort.withinSteps)
 				.sort((a, b) => Math.abs(a.rank - advised.rank) - Math.abs(b.rank - advised.rank) || b.rank - a.rank);
 			if (near.length) return { step: near[0], rule: r.preferEffort.id };
 		}
@@ -626,8 +687,9 @@ export function createRouter(opts: RouterOptions): Router {
 			testsPassedYet,
 			signalFloors: [...floors.values()].filter((f) => f.kind === "signal").map((f) => f.id),
 			currentStep: current?.id ?? "none",
-			costUsd,
+			costUsd: costUsd + costBase,
 			latencyMedianS: latencyMedian(p),
+			subtask: !!seed,
 		};
 		const steps = [...p.ladder].reverse().map((s) => s.id);
 		if (fallbackStep) {
@@ -653,7 +715,7 @@ export function createRouter(opts: RouterOptions): Router {
 				estimates: estimate(p, now, null),
 				refused: null,
 				blocked: [],
-				floors: [...floors.values()].map(({ id, kind, step: s, sinceCall, trigger }) => ({ id, kind, step: s, sinceCall, trigger })),
+				floors: floorList(),
 				fallback: null,
 			};
 			current = fallbackStep;
@@ -758,7 +820,7 @@ export function createRouter(opts: RouterOptions): Router {
 			estimates,
 			refused,
 			blocked,
-			floors: [...floors.values()].map(({ id, kind, step: s, sinceCall, trigger }) => ({ id, kind, step: s, sinceCall, trigger })),
+			floors: floorList(),
 			fallback: null,
 		};
 		if (switched || !current) {
@@ -801,6 +863,7 @@ export function createRouter(opts: RouterOptions): Router {
 					policyVersion: policy?.version ?? null,
 					routing: routing ? "on" : "off",
 					engine: routing ? engine.name : null,
+					...(seed ? { subtask: seed.id } : {}),
 					...(policyError ? { error: policyError } : {}),
 				};
 				if (!routing) return { commands: [], records: [loaded] };
@@ -812,6 +875,8 @@ export function createRouter(opts: RouterOptions): Router {
 			}
 
 			if (e.type === "route") return route(e.now, e.args);
+			if (e.type === "subtask_start") return subtaskStart(e.now, e.spec);
+			if (e.type === "subtask_end") return subtaskEnd(e);
 
 			if (e.type === "provider_response") {
 				// Kept even when routing is off or the policy failed: the rate limit always applies.
@@ -891,9 +956,16 @@ export function createRouter(opts: RouterOptions): Router {
 					const g = f.paths.find((x) => textMentions(taskText, x));
 					if (g) records.push(...raiseFloor(f.id, "path", f.step, `task text names ${g}`, e.now));
 				}
+				// A sub-task's child: every floor the parent had (and any its spec named), held throughout.
+				if (seed) {
+					for (const f of seed.floors) {
+						const step = policy.steps[f.step];
+						if (step) records.push(...raiseFloor(f.id, f.kind, step, `inherited: ${f.trigger}`, e.now, true));
+					}
+				}
 				// Off: floors are still tracked (for /route on), but no decision is made.
 				if (!on) return { commands: [], records: traced() ? records : [] };
-				const first = await decide(e.now, "task_start");
+				const first = seed && decisions === 0 ? seeded(policy, e.now, seed) : await decide(e.now, "task_start");
 				return { commands: first.commands, records: [...records, ...first.records] };
 			}
 
@@ -1124,6 +1196,255 @@ export function createRouter(opts: RouterOptions): Router {
 		};
 	}
 
+	/** The floors in force, for records and seeds. */
+	function floorList(): ActiveFloor[] {
+		return [...floors.values()].map(({ id, kind, step: s, sinceCall, trigger, inherited }) => ({ id, kind, step: s, sinceCall, trigger, ...(inherited ? { inherited } : {}) }));
+	}
+
+	/** What the engine sees at a sub-task's start: a fresh session, with the floors and the cost so far. */
+	function subtaskFeatures(p: Policy): SessionFeatures {
+		const signalFloors = [...floors.values()].filter((f) => f.kind === "signal").map((f) => f.id);
+		return {
+			call: 1,
+			successfulEdits: 0,
+			callsSinceEdit: 0,
+			lastCallFailedCommand: false,
+			lastTestRun: null,
+			testsPassedYet: false,
+			signalFloors,
+			currentStep: "none",
+			costUsd: costUsd + costBase,
+			latencyMedianS: latencyMedian(p),
+			subtask: true,
+		};
+	}
+
+	/** In a child: its first decision is the one the parent made for it; the engine is not asked again. */
+	function seeded(p: Policy, now: number, sd: SubtaskSeed): StepResult {
+		let step = p.steps[sd.step] ?? p.pinned;
+		let rule = sd.rule;
+		const floor = topFloor();
+		if (floor && step.rank < floor.rank) {
+			step = floor.stepRef;
+			rule = floor.id;
+		}
+		lastAdvice = sd.advice;
+		decisions += 1;
+		pendingFrom = null;
+		callsOnModelBefore = 0;
+		pending = {
+			id: `d${decisions}`,
+			call: 1,
+			ts: iso(now),
+			point: "subtask_start",
+			inputs: subtaskFeatures(p),
+			advice: sd.advice,
+			consulted: false,
+			engineCall: null,
+			rule,
+			step,
+			switched: false,
+			effortChanged: false,
+			sent: null,
+			estimates: { basis: "list-price estimate, USD", stay: null, switch: null, payback: null },
+			refused: null,
+			blocked: [],
+			floors: floorList(),
+			fallback: null,
+		};
+		callsOnModel = 0;
+		current = step;
+		return {
+			commands: [
+				{ type: "set_model", provider: step.model.provider, id: step.model.id },
+				{ type: "set_thinking", on: step.thinking },
+			],
+			records: [],
+		};
+	}
+
+	/** The spec as the child's prompt: the one place besides the Gemini placeholder where the plugin writes what a model reads. */
+	function specPrompt(spec: Record<string, unknown>): string {
+		const text = (v: unknown) => (Array.isArray(v) ? v.map((x) => `- ${String(x)}`).join("\n") : String(v).trim());
+		return [
+			"You are doing a sub-task that another agent handed over to you. You do not have its conversation; this spec is all it knows that you need.",
+			"",
+			`Goal:\n${text(spec.goal)}`,
+			"",
+			`Relevant files:\n${text(spec.relevant_files)}`,
+			"",
+			`Facts already established:\n${text(spec.facts)}`,
+			"",
+			`Constraints:\n${text(spec.constraints)}`,
+			"",
+			`Done when:\n${text(spec.done_when)}`,
+			"",
+			"Work only on this sub-task. When it is done, end with a short report of what you did and what you found: that report is all the other agent will see.",
+		].join("\n");
+	}
+
+	function missingFields(spec: Record<string, unknown>): string[] {
+		const filled = (v: unknown): boolean =>
+			typeof v === "string" ? v.trim() !== "" : Array.isArray(v) ? v.some((x) => typeof x === "string" && x.trim() !== "") : false;
+		return SPEC_FIELDS.filter((f) => !filled(spec?.[f]));
+	}
+
+	/**
+	 * `delegate`: check the spec, then decide the child's step. A cold moment: the child starts with an
+	 * empty cache, so no no-switch rule applies and the parent's own routing (its current step, its
+	 * pending decision, its switch count) is not touched. The engine advises on the spec; the ceilings
+	 * apply on the task's cost so far; every floor in force, plus any path the spec names, is the
+	 * child's floor.
+	 */
+	async function subtaskStart(now: number, spec: Record<string, unknown>): Promise<StepResult> {
+		const missing = missingFields(spec);
+		if (missing.length) {
+			return {
+				commands: [],
+				records: [{ type: "subtask", ts: iso(now), status: "rejected", missing, afterCall: call }],
+				subtask: { ok: false, missing },
+				text:
+					`delegate refused: the spec is missing ${missing.join(", ")}. ` +
+					`A spec needs all of: ${SPEC_FIELDS.join(", ")} (each non-empty). Nothing was run.`,
+			};
+		}
+		subtaskCount += 1;
+		const id = `s${subtaskCount}`;
+		const prompt = specPrompt(spec);
+		const records: TraceRecord[] = [];
+		let seedOut: SubtaskSeed;
+		let step: { provider: string; id: string; thinking: boolean };
+		let decision: Record<string, unknown>;
+		if (!policy || !on) {
+			// No routing: the child runs on the pinned model, as the parent would.
+			const pin = policy?.pinned;
+			step = pin ? { provider: pin.model.provider, id: pin.model.id, thinking: pin.thinking } : { ...opts.fallbackPinned, thinking: true };
+			const rule = policy ? "routing-off" : "policy-error";
+			seedOut = { id, step: pin?.id ?? "pinned", rule, advice: { step: pin?.id ?? "pinned", confidence: 1, reasons: [rule] }, floors: [], costUsd: costUsd + costBase };
+			decision = { step: seedOut.step, model: step.id, thinking: step.thinking, rule, cold: "sub-task start", refused: null };
+		} else {
+			const p = policy;
+			const inputs = subtaskFeatures(p);
+			let advice: Advice;
+			let consulted = false;
+			if (engine.consultedAt.includes("subtask_start") || lastAdvice === null) {
+				if (engine.callsLLM) {
+					const t = await throttle(now);
+					records.push(...t.records);
+					for (const c of t.commands) if (c.type === "wait") await sleep(c.ms);
+				}
+				const steps = [...p.ladder].reverse().map((s) => s.id);
+				const out = await engine.advise({ point: "subtask_start", features: inputs, taskText: prompt, steps });
+				advice = out.advice;
+				consulted = true;
+				if (out.call) {
+					records.push({ type: "engine_call", ts: iso(now), engine: engine.name, point: "subtask_start", subtask: id, ...out.call });
+					addCost(out.call.model, out.call.usage);
+					engineLog.push({ model: out.call.model, usage: out.call.usage });
+				}
+			} else {
+				advice = lastAdvice as Advice;
+			}
+			let { step: chosen, rule } = settle(p, advice, 0, null, true);
+			const blocked: Pending["blocked"] = [];
+			const c = ceiling(p);
+			if (c === "hard") {
+				if (chosen.id !== p.ladder[0].id) blocked.push({ rule: p.rules.hardCeiling.id, step: chosen.id });
+				chosen = p.ladder[0];
+				rule = p.rules.hardCeiling.id;
+			} else if (c === "soft" && current && chosen.rank > current.rank) {
+				// Past the soft ceiling nothing goes up: the child no higher than the parent is now.
+				blocked.push({ rule: p.rules.softCeiling.id, step: chosen.id });
+				chosen = current;
+				rule = p.rules.softCeiling.id;
+			}
+			// The child's floors: the parent's, and any path floor the spec names. Only ever raised.
+			const childFloors = floorList();
+			const specText = SPEC_FIELDS.map((f) => (Array.isArray(spec[f]) ? (spec[f] as unknown[]).join("\n") : String(spec[f]))).join("\n");
+			for (const f of p.pathFloors) {
+				if (floors.has(f.id)) continue;
+				const g = f.paths.find((x) => textMentions(specText, x));
+				if (g) childFloors.push({ id: f.id, kind: "path", step: f.step.id, sinceCall: call, trigger: `the sub-task's spec names ${g}` });
+			}
+			let top: { id: string; step: Step } | null = null;
+			for (const f of childFloors) {
+				const fs = p.steps[f.step];
+				if (fs && (!top || fs.rank > top.step.rank)) top = { id: f.id, step: fs };
+			}
+			if (top && chosen.rank <= top.step.rank) {
+				chosen = top.step;
+				rule = top.id;
+			}
+			step = { provider: chosen.model.provider, id: chosen.model.id, thinking: chosen.thinking };
+			seedOut = { id, step: chosen.id, rule, advice, floors: childFloors, costUsd: costUsd + costBase };
+			decision = {
+				step: chosen.id,
+				model: chosen.model.id,
+				thinking: chosen.thinking,
+				rule,
+				engine: engine.name,
+				consulted,
+				advice,
+				inputs,
+				blocked,
+				// A cold moment: the child's cache is empty, so nothing is priced and nothing refused.
+				cold: "sub-task start",
+				refused: null,
+				...(fallbackStep ? { parentOnFallback: true } : {}),
+			};
+		}
+		subtasksStarted.set(id, { spec, decision, startedAt: now });
+		records.push({ type: "subtask", ts: iso(now), id, status: "started", afterCall: call, spec, decision, floors: seedOut.floors });
+		return { commands: [], records, subtask: { ok: true, id, seed: seedOut, model: { provider: step.provider, id: step.id }, thinking: step.thinking, prompt } };
+	}
+
+	/** The child ended: its usage joins the parent's totals (cost, receipt) and the sub-task record. */
+	function subtaskEnd(e: Extract<CoreEvent, { type: "subtask_end" }>): StepResult {
+		const started = subtasksStarted.get(e.id);
+		const before = costUsd;
+		const usage = { calls: 0, input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
+		for (const c of e.calls) {
+			usage.calls += 1;
+			if (c.usage) {
+				usage.input += c.usage.input;
+				usage.output += c.usage.output;
+				usage.cacheRead += c.usage.cacheRead;
+				usage.cacheWrite += c.usage.cacheWrite;
+			}
+			addCost(c.model, c.usage);
+			callLog.push({ call, model: c.model, usage: c.usage, start: null, end: e.now, compactedBefore: false, routingOff: false, subtask: e.id });
+		}
+		for (const f of e.failedAttempts ?? []) addCost(f.model, f.usage);
+		for (const c of e.engineCalls ?? []) {
+			addCost(c.model, c.usage);
+			engineLog.push({ model: c.model, usage: c.usage });
+		}
+		const usd = costUsd - before;
+		subtaskLog.push({ id: e.id, calls: usage.calls, usd });
+		return {
+			commands: [],
+			records: [
+				{
+					type: "subtask",
+					ts: iso(e.now),
+					id: e.id,
+					status: e.status,
+					afterCall: call,
+					spec: started?.spec ?? null,
+					decision: started?.decision ?? null,
+					usage,
+					failedAttempts: e.failedAttempts?.length ?? 0,
+					engineCalls: e.engineCalls?.length ?? 0,
+					costUsd: usd,
+					durationMs: started ? e.now - started.startedAt : null,
+					outputChars: e.outputChars,
+					error: e.error ?? null,
+					trace: e.trace ?? null,
+				},
+			],
+		};
+	}
+
 	function makeReceipt(now: number) {
 		return buildReceipt({
 			ts: iso(now),
@@ -1136,6 +1457,7 @@ export function createRouter(opts: RouterOptions): Router {
 			decisions: decisionRecords,
 			breaches,
 			pinned: policy ? { id: policy.pinned.model.id, cacheBlockTokens: policy.pinned.model.cacheBlockTokens } : null,
+			subtasks: subtaskLog,
 			cacheLifetimeMs: policy?.cacheLifetimeMs ?? 5 * 60_000,
 		});
 	}

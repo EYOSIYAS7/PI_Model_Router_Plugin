@@ -2,7 +2,7 @@
 # The engine (rules or judge) only advises; this file decides. Read by the router at the start of
 # every Pi session. Every decision record names this version and the id of the rule that fired, so
 # a run can be traced back to the exact policy it used.
-version: "0.8.1"
+version: "0.9.0"
 
 # Models the router may choose from. cache_block_tokens: the provider caches the prompt in blocks
 # of this size (measured 2026-12-08, docs/observations/2026-12-08-model-switch-experiment.md).
@@ -148,3 +148,15 @@ rules:
     requests_per_minute: 12
     tokens_per_minute: 200000
     counts_as: ultra-on
+  # subtask: the agent's `delegate` tool hands a self-contained piece of work to a fresh Pi process
+  # with a written spec (goal, relevant files, facts already established, constraints, done-when;
+  # a spec missing any of them is rejected). Its start is a cold moment: the engine advises on the
+  # spec, the ceilings apply (the task's cost so far, the parent's included), and no no-switch rule
+  # refuses the step. The child inherits every floor in force (path and signal), held for the whole
+  # sub-task; a path named in the spec raises its floor for the child. start_strong: whether
+  # start-strong also applies to a sub-task (false: the spec is the plan, so the child follows the
+  # engine from its first call). max_calls: the child is stopped after this many calls. Sub-tasks
+  # run one at a time, on the same rate budget as the parent; their usage is added to the parent's.
+  - id: subtask
+    start_strong: false
+    max_calls: 30
