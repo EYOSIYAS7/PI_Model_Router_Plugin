@@ -1,0 +1,85 @@
+{
+ "task": "acme__widgets-1",
+ "config": "Best",
+ "reward": 1.0,
+ "exception": null,
+ "agentSeconds": 120,
+ "maxTurns": 60,
+ "piVersion": "1.8.0",
+ "calls": [
+  {
+   "model": "nvidia/nemotron-3-ultra-550b-a55b",
+   "provider": "harbor-endpoint",
+   "usage": {
+    "input": 1000,
+    "output": 100,
+    "cacheRead": 0,
+    "cacheWrite": 0,
+    "reasoning": 0
+   },
+   "durationMs": 3000,
+   "thinkingLevel": "medium",
+   "stopReason": "toolUse",
+   "ts": 0
+  },
+  {
+   "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+   "provider": "harbor-endpoint",
+   "usage": {
+    "input": 1200,
+    "output": 100,
+    "cacheRead": 0,
+    "cacheWrite": 0,
+    "reasoning": 0
+   },
+   "durationMs": 1000,
+   "thinkingLevel": "off",
+   "stopReason": "toolUse",
+   "ts": 0
+  },
+  {
+   "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+   "provider": "harbor-endpoint",
+   "usage": {
+    "input": 0,
+    "output": 0,
+    "cacheRead": 0,
+    "cacheWrite": 0,
+    "reasoning": 0
+   },
+   "durationMs": 500,
+   "thinkingLevel": "medium",
+   "stopReason": "error",
+   "ts": 0
+  },
+  {
+   "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+   "provider": "harbor-endpoint",
+   "usage": {
+    "input": 200,
+    "output": 100,
+    "cacheRead": 1100,
+    "cacheWrite": 0,
+    "reasoning": 0
+   },
+   "durationMs": 1000,
+   "thinkingLevel": "medium",
+   "stopReason": "toolUse",
+   "ts": 0
+  }
+ ],
+ "subtaskCalls": [
+  {
+   "subtask": "s1",
+   "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+   "provider": "harbor-endpoint",
+   "usage": {
+    "input": 500,
+    "output": 50,
+    "cacheRead": 0,
+    "cacheWrite": 0,
+    "reasoning": 0
+   }
+  }
+ ]
+}

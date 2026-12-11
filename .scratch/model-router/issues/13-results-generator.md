@@ -4,9 +4,49 @@
 
 **Blocked by:** 07, 12
 
-**Status:** ready-for-agent
+**Status:** done (offline; first real run waits for `HELDOUT.md`)
 
-- [ ] Test: a fixture runs/ and traces/ folder produces the expected `RESULTS.md`
-- [ ] A held-out id or configuration missing from the runs is reported as missing, not skipped silently
-- [ ] Ids not in the held-out list are excluded
-- [ ] Every figure can be traced to the file it came from
+- [x] Test: a fixture runs/ and traces/ folder produces the expected `RESULTS.md`
+- [x] A held-out id or configuration missing from the runs is reported as missing, not skipped silently
+- [x] Ids not in the held-out list are excluded
+- [x] Every figure can be traced to the file it came from
+
+## Progress (2026-12-11)
+
+Built: `harness/collect.py` (one Harbor job → `runs/<id>/<config>.json` + `traces/<id>/<config>.jsonl`, and
+`<config>.<sub>.jsonl` per sub-task) and `harness/results.py` (`HELDOUT.md` + `runs/` + `traces/` +
+`plugin/prices.json` → `RESULTS.md`). `harness/run.sh` calls `collect.py` after each untagged task. Tests:
+`python3 -m unittest discover -s harness/test` (7 passing).
+
+- [x] A fixture `runs/` and `traces/` (`harness/test/fixtures/results/`) gives `RESULTS.expected.md` exactly.
+  Its numbers were checked by hand from `prices.json`: A $0.00125 per passed task (cached $0.0001, uncached
+  $0.00055, output $0.0006), cache hit 1000/3200 = 31%, median latency of 2, 4, 10 s = 4.0 s, median wall
+  clock of 100, 300 s = 200 s; Best $0.0008832 / 2 passed = $0.00044, cache 1100/4800 = 23% (the failed
+  attempt, the sub-task call and the engine call included), median of 3, 1, 1, 5 s = 2.0 s (failed attempt
+  left out), 1 model switch and 1 thinking-only switch.
+- [x] A held-out id or configuration with no run file is listed under "Missing runs" and shown in the table as
+  "n/N (m missing)".
+- [x] Run files for ids not in `HELDOUT.md` are left out and listed under "Left out".
+- [x] Every per-task cell links its run file; "Sources" lists every run and trace file used.
+
+Decisions:
+
+- **What is committed:** the run file holds numbers only: reward, exception type, agent seconds, Pi version,
+  max_turns, plugin/policy version and, per LLM call, model, token usage, `durationMs`, thinking level and
+  stop reason, taken from Pi's session file (which is the raw transcript and is never copied); and the
+  sub-task calls Pi recorded as `usage` entries. Only `ROUTER_*` env settings are kept. The router traces are
+  copied as they are (they hold a sub-task's spec text and the judge's one-line reasons, both model-written;
+  flag if that should be stripped).
+- **Cost** = every call that used tokens (failed attempts too, sub-tasks, the engine's own calls from the
+  traces) at `prices.json` list prices, the same formula as the receipt. **Cost per passed task** = all runs'
+  cost ÷ tasks passed. **Latency** = Pi's `durationMs` of the session's answered calls. **Wall-clock** =
+  Harbor's agent execution time (median). **Switches** = consecutive answered session calls: model change, or
+  thinking change on the same model.
+- **Pass** = reward ≥ 1.0; a run with an exception and no reward is "error", not passed.
+- "Where Best did worse than A" compares tasks passed, each task A passed and Best did not, cost per passed
+  task, cache hit rate, median latency and median wall-clock, and says so when there is nothing.
+- The `outcome` record that ticket 12 asks for is appended to the copied trace by `collect.py` (reward,
+  exception, every decision id), for every configuration.
+- Staged runs (`staged-tasks/…`) report the original task id; give `--task` to keep them apart.
+
+Still to do: the real `HELDOUT.md` (arrives Friday), then run it.

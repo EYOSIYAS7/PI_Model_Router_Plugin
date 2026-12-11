@@ -1,0 +1,27 @@
+{
+ "task": "acme__gadgets-2",
+ "config": "A",
+ "reward": null,
+ "exception": "AgentTimeoutError",
+ "agentSeconds": 300,
+ "maxTurns": 60,
+ "piVersion": "1.8.0",
+ "calls": [
+  {
+   "model": "nvidia/nemotron-3-ultra-550b-a55b",
+   "provider": "harbor-endpoint",
+   "usage": {
+    "input": 1000,
+    "output": 100,
+    "cacheRead": 0,
+    "cacheWrite": 0,
+    "reasoning": 0
+   },
+   "durationMs": 10000,
+   "thinkingLevel": "medium",
+   "stopReason": "toolUse",
+   "ts": 0
+  }
+ ],
+ "subtaskCalls": []
+}

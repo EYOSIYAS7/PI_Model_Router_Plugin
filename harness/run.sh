@@ -14,6 +14,8 @@
 # Same Pi version, max_turns and rate limit (plugin/policy.yaml) for all three. Before each task
 # the quota guard checks that a task of up to max_turns calls still fits the NVIDIA budget. A (task, configuration) pair that already has a
 # result is skipped, so an interrupted run can be resumed by re-running the same command.
+# After each untagged task, harness/collect.py copies its scores, per-call usage and router trace into
+# runs/<id>/<config>.json and traces/<id>/; `python3 harness/results.py` then writes RESULTS.md.
 # Raw Harbor output goes to $JOBS_DIR (default ~/Documents/week1/harbor-jobs), outside the repo:
 # it holds NVIDIA transcripts, which are never committed (trial terms §4.2).
 set -euo pipefail
@@ -60,5 +62,10 @@ for task in "$@"; do
     --verifier-timeout-multiplier 3 --agent-setup-timeout-multiplier 3 \
     -o "$JOBS_DIR" --job-name "$job" || true
   python3 harness/quota.py record "$JOBS_DIR/$job"
+  # The committable part (numbers, traces; never the transcript) into runs/ and traces/ for RESULTS.md.
+  # A tagged run is an experiment: it stays in $JOBS_DIR only.
+  if [ -z "${TAG:-}" ] && ls "$JOBS_DIR/$job"/*/result.json >/dev/null 2>&1; then
+    python3 harness/collect.py "$JOBS_DIR/$job" --config "$config" --task "${task#*/}" || true
+  fi
 done
 python3 harness/quota.py status

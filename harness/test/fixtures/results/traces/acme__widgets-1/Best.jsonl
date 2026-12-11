@@ -1,0 +1,2 @@
+{"type": "loaded", "plugin": "0.9.0"}
+{"type": "engine_call", "model": "nvidia/nemotron-3.5-lightning-30b-a3b", "usage": {"input": 300, "output": 20, "cacheRead": 0, "cacheWrite": 0}}

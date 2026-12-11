@@ -10,5 +10,5 @@
 - [ ] Interrupting and re-running skips completed (task, configuration) pairs
 - [ ] A verifier timeout is retried and not counted as a task failure
 - [ ] `max_turns` and the Pi version are identical across A, B and Best and recorded with each run
-- [ ] The Best trace ends with an outcome record pointing to its decision ids
+- [x] The Best trace ends with an outcome record pointing to its decision ids (2026-12-11: `harness/collect.py` appends it to the copied trace, every configuration)
 - [ ] Nothing raw from NVIDIA lands in a committed path (checked by a test or a pre-commit rule)
