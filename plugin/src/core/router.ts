@@ -26,7 +26,7 @@ import {
 	type SwitchEstimate,
 } from "./estimator.ts";
 
-export const PLUGIN_VERSION = "0.8.0";
+export const PLUGIN_VERSION = "0.8.1";
 
 export interface Usage {
 	input: number;
@@ -62,7 +62,13 @@ export type CoreEvent =
 	 * Pi is about to send an LLM request (fires for every request, retries included). `sent` is what
 	 * the request actually carries, read from the payload, so the record can show it.
 	 */
-	| { type: "before_request"; now: number; sent?: { model: string | null; thinking: boolean | null } }
+	| {
+			type: "before_request";
+			now: number;
+			sent?: { model: string | null; thinking: boolean | null };
+			/** The request payload's size in characters (JSON): a floor for the prompt-token estimate. */
+			promptChars?: number;
+	  }
 	/** One LLM call finished (Pi does one request per turn) and its tools ran. */
 	| {
 			type: "turn_end";
@@ -552,9 +558,14 @@ export function createRouter(opts: RouterOptions): Router {
 
 	// The shared budget: a sliding one-minute window across every process on the key, plus any
 	// 429 back-off. If the window is full, wait until its oldest request leaves it.
-	async function throttle(now: number, toFallback = false): Promise<StepResult> {
+	async function throttle(now: number, toFallback = false, promptChars = 0): Promise<StepResult> {
 		const rpm = toFallback ? policy!.rules.fallback.requestsPerMinute : (policy?.requestsPerMinute ?? FALLBACK_RPM);
-		const slot = await (toFallback ? fallbackBudget : budget).reserve(now, rpm);
+		// The fallback's token budget: this request's prompt is at least the last call's prompt and
+		// answer (both are in the history now) and at least a token per 4 characters of the payload.
+		const tokens = toFallback
+			? { tokens: Math.max(lastPrefix, Math.ceil(promptChars / 4)), perMinute: policy!.rules.fallback.tokensPerMinute }
+			: undefined;
+		const slot = await (toFallback ? fallbackBudget : budget).reserve(now, rpm, tokens);
 		if (slot.waitMs <= 0) return { commands: [], records: [] };
 		return {
 			commands: [{ type: "wait", ms: slot.waitMs }],
@@ -565,7 +576,14 @@ export function createRouter(opts: RouterOptions): Router {
 					ms: slot.waitMs,
 					rpm,
 					inLastMinute: slot.inWindow,
-					...(toFallback ? { provider: policy!.rules.fallback.provider } : {}),
+					...(toFallback
+						? {
+								provider: policy!.rules.fallback.provider,
+								tokens: tokens!.tokens,
+								tpm: tokens!.perMinute,
+								tokensInLastMinute: slot.tokensInWindow ?? null,
+							}
+						: {}),
 					...(slot.blockedUntil !== null ? { backoffUntil: iso(slot.blockedUntil) } : {}),
 				},
 			],
@@ -765,7 +783,7 @@ export function createRouter(opts: RouterOptions): Router {
 				// signature; nothing else is ever rewritten.
 				const toFallback = !!fallbackStep && (e.sent?.model == null || e.sent.model === fallbackStep.model.id);
 				lastRequestProvider = toFallback ? fallbackStep!.model.provider : (current?.model.provider ?? null);
-				const t = await throttle(e.now, toFallback);
+				const t = await throttle(e.now, toFallback, e.promptChars ?? 0);
 				if (toFallback) t.commands.push({ type: "sign_tool_calls", signature: PLACEHOLDER_SIGNATURE });
 				// A call's latency starts at its first request, once any rate-limit wait is over.
 				if (policy && callStart === null) {

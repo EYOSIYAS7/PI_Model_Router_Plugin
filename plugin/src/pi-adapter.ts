@@ -221,7 +221,13 @@ export default function routerExtension(pi: any): void {
 		const p = e.payload ?? {};
 		const flag = p.chat_template_kwargs?.enable_thinking;
 		const sent = { model: typeof p.model === "string" ? p.model : null, thinking: typeof flag === "boolean" ? flag : null };
-		const out = await step({ type: "before_request", now: Date.now(), sent }, ctx);
+		let promptChars = 0;
+		try {
+			promptChars = JSON.stringify(p).length;
+		} catch {
+			// not serialisable: the estimate falls back to the last call's size
+		}
+		const out = await step({ type: "before_request", now: Date.now(), sent, promptChars }, ctx);
 		const sign = out.commands.find((c) => c.type === "sign_tool_calls");
 		// Only in a Gemini fallback (the core issues the command then and never otherwise): Pi drops
 		// other models' thought signatures, and Gemini rejects unsigned function calls with HTTP 400.

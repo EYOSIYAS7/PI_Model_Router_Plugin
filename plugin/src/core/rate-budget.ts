@@ -11,11 +11,20 @@ export interface Slot {
 	inWindow: number;
 	/** Part of the wait comes from a 429 back-off, until this time (ms). */
 	blockedUntil: number | null;
+	/** With a token limit: prompt tokens already reserved in the minute before this one's send time. */
+	tokensInWindow?: number;
+}
+
+/** A tokens-per-minute limit (Gemini's free tier counts input tokens, cached ones included). */
+export interface TokenLimit {
+	/** This request's prompt tokens, estimated. */
+	tokens: number;
+	perMinute: number;
 }
 
 export interface RateBudget {
 	/** Reserve a send slot for a request wanted at `now`. */
-	reserve(now: number, rpm: number): Promise<Slot>;
+	reserve(now: number, rpm: number, tokens?: TokenLimit): Promise<Slot>;
 	/** After a 429: no request from anyone sharing the budget before `until`. */
 	blockUntil(until: number): Promise<void>;
 }
@@ -25,30 +34,54 @@ export interface BudgetState {
 	/** Send times reserved in the last minute or later, sorted. */
 	times: number[];
 	blockedUntil: number;
+	/** Prompt tokens reserved with each send time (same order); 0 where none were given. */
+	tokens?: number[];
 }
 
 export const WINDOW_MS = 60_000;
 
 /** One reservation against a state; mutates it. Shared by both budgets so they behave the same. */
-export function reserveIn(state: BudgetState, now: number, rpm: number): Slot {
+export function reserveIn(state: BudgetState, now: number, rpm: number, limit?: TokenLimit): Slot {
 	const blocked = state.blockedUntil > now ? state.blockedUntil : null;
 	const earliest = Math.max(now, state.blockedUntil);
-	state.times = state.times.filter((t) => t > earliest - WINDOW_MS).sort((a, b) => a - b);
+	// Send times with their tokens, oldest first; a file written before tokens were kept has none.
+	let entries = state.times.map((t, i) => ({ t, n: state.tokens?.[i] ?? 0 }));
+	entries = entries.filter((e) => e.t > earliest - WINDOW_MS).sort((a, b) => a.t - b.t);
 	// First come, first served: never ahead of a slot already reserved, so the times stay in order
 	// and the only window to check is the one ending at the new slot.
-	let at = Math.max(earliest, state.times.at(-1) ?? earliest);
+	let at = Math.max(earliest, entries.at(-1)?.t ?? earliest);
 	// The window before `at` is full: go when the rpm-th newest reservation leaves it.
-	if (state.times.length >= rpm) at = Math.max(at, state.times[state.times.length - rpm] + WINDOW_MS);
-	const inWindow = state.times.filter((t) => t > at - WINDOW_MS).length;
-	state.times.push(at);
-	return { waitMs: at - now, inWindow, blockedUntil: blocked };
+	if (entries.length >= rpm) at = Math.max(at, entries[entries.length - rpm].t + WINDOW_MS);
+	// Tokens: go when enough of the oldest reservations have left the window for this one to fit.
+	// A request larger than the whole limit goes alone, once the window is empty. Moving later only
+	// empties the window further, so the request count still holds.
+	const want = limit ? Math.min(limit.tokens, limit.perMinute) : 0;
+	if (limit) {
+		const inWin = entries.filter((e) => e.t > at - WINDOW_MS);
+		let sum = inWin.reduce((a, e) => a + e.n, 0);
+		for (const e of inWin) {
+			if (sum + want <= limit.perMinute) break;
+			sum -= e.n;
+			at = Math.max(at, e.t + WINDOW_MS);
+		}
+	}
+	const window = entries.filter((e) => e.t > at - WINDOW_MS);
+	entries.push({ t: at, n: want });
+	state.times = entries.map((e) => e.t);
+	state.tokens = entries.map((e) => e.n);
+	return {
+		waitMs: at - now,
+		inWindow: window.length,
+		blockedUntil: blocked,
+		...(limit ? { tokensInWindow: window.reduce((a, e) => a + e.n, 0) } : {}),
+	};
 }
 
 export function memoryBudget(): RateBudget {
 	const state: BudgetState = { times: [], blockedUntil: 0 };
 	return {
-		async reserve(now, rpm) {
-			return reserveIn(state, now, rpm);
+		async reserve(now, rpm, tokens) {
+			return reserveIn(state, now, rpm, tokens);
 		},
 		async blockUntil(until) {
 			state.blockedUntil = Math.max(state.blockedUntil, until);

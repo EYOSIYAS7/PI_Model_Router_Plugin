@@ -4,7 +4,7 @@
 
 **Blocked by:** 04, 08
 
-**Status:** done (one follow-up below: a Gemini token budget)
+**Status:** done
 
 - [x] Core test: Ultra refused under an Ultra floor → retries, then Gemini; never Lightning
 - [x] Core test: Lightning refused with no floor → Ultra; with a band that excludes Ultra → wait
@@ -83,3 +83,31 @@ What the run showed about Gemini's free tier:
   this request's estimated prompt fit). Not done yet.
 - The latency target fired twice on Gemini (median 24 s and 61 s, the 503 retries included); harmless, as
   latency only blocks thinking step-ups and nothing is decided on Gemini.
+
+## Follow-up: Gemini token budget (2026-12-11)
+
+Policy and plugin **0.8.1**: the `fallback` rule has `tokens_per_minute: 200000` (free tier 250,000).
+
+- `src/core/rate-budget.ts`: a reservation may carry a token limit (`reserve(now, rpm, { tokens,
+  perMinute })`). The budget keeps each send time's tokens (`tokens` next to `times` in the state and the
+  file; a file without them still loads, as 0 tokens). A request goes when the minute before it holds fewer
+  than rpm requests and its tokens fit; otherwise it waits until enough of the oldest reservations leave the
+  window. A request larger than the whole limit goes alone once the window is empty.
+- Estimate of a Gemini request's prompt tokens: the larger of the last call's prompt + answer (both are now in
+  the history) and the payload's JSON characters ÷ 4 (`promptChars` on `before_request`, from the adapter).
+  The reservation is not corrected afterwards; the 50,000-token margin covers estimates that run low.
+- `rate_wait` records for Gemini add `tokens`, `tpm` and `tokensInLastMinute`. NVIDIA requests have no
+  token limit.
+- Tests: 3 more in `fallback.test.ts` (86 passing): the window arithmetic, the file shared by two processes
+  (plus a file in the old format), and a replay shaped like the p080-fb run (~41K-token prompts).
+
+Container check (2026-12-11): `Best-Aunsiels__pyformlang-35-p081-fb` (0.8.1, `FORCE_FALLBACK_AFTER=4`):
+**reward 1.0**, no 429. 4 Ultra calls, then 48 answered Gemini calls; 9 Gemini 503s, all retried. The budget
+held 9 Gemini requests (1-44 s); from about call 30 (prompts 30-41K tokens) the token limit was the binding
+one, with 135-167K tokens in the minute before each held request. Estimated $0.087.
+
+New finding: the run ended at Harbor's `max_turns` (60): Harbor's max-turns extension counts every
+`turn_end`, failed attempts included, and 52 calls + 9 failed attempts reached 60, so Pi was aborted (the fix
+was already in, so the reward stands). Retries on refusals therefore use up the turn budget, for A and B as
+well as Best. Open: count only answered turns (our own max-turns extension in `router_pi_agent.py`), or
+leave Harbor's and say so.

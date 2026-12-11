@@ -3,7 +3,19 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createRouter, PLACEHOLDER_SIGNATURE, type Command, type CoreEvent, type Router, type StepResult } from "../src/core/router.ts";
 import { loadPolicy, PolicyError } from "../src/core/policy.ts";
-import { memoryBudget } from "../src/core/rate-budget.ts";
+import { memoryBudget, reserveIn, WINDOW_MS } from "../src/core/rate-budget.ts";
+import { execFile } from "node:child_process";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { promisify } from "node:util";
+
+const DRAW = new URL("./fixtures/draw.ts", import.meta.url).pathname;
+const T0 = 1_800_000_000_000;
+async function draw(file: string, count: number, tokens: number, tpm: number): Promise<number[]> {
+	const { stdout } = await promisify(execFile)(process.execPath, [DRAW, file, String(count), String(T0), "30", String(tokens), String(tpm)]);
+	return JSON.parse(stdout);
+}
 import { POLICY, PIN, PRICES, ULTRA, LIGHTNING, noSleep, decisions } from "./helpers.ts";
 
 const GEMINI = "gemini-3.5-flash-lite";
@@ -200,4 +212,58 @@ test("the policy loader refuses a fallback model that is on the ladder, or a fal
 	assert.throws(() => loadPolicy(POLICY.replace("model: gemini-3.5-flash-lite", `model: ${ULTRA}`)), PolicyError);
 	assert.throws(() => loadPolicy(POLICY.replace("    model: gemini-3.5-flash-lite\n", "")), PolicyError);
 	assert.throws(() => loadPolicy(POLICY.replace("counts_as: ultra-on", "counts_as: ultra-max")), PolicyError);
+});
+
+// The Gemini token budget: Google's free tier refuses past 250,000 input tokens a minute, and Pi does
+// not retry that refusal (the p080-fb container run ended on it).
+
+test("token budget: a request waits until the oldest reservations leave the window and it fits", () => {
+	const state = { times: [] as number[], blockedUntil: 0 };
+	const lim = (tokens: number) => ({ tokens, perMinute: 100 });
+	assert.equal(reserveIn(state, 0, 30, lim(40)).waitMs, 0);
+	assert.equal(reserveIn(state, 1_000, 30, lim(40)).waitMs, 0);
+	// 80 in the window: 40 more would make 120, so wait until the first (t=0) leaves it.
+	const third = reserveIn(state, 2_000, 30, lim(40));
+	assert.equal(third.waitMs, WINDOW_MS - 2_000);
+	assert.equal(third.tokensInWindow, 40);
+	// Larger than the whole limit: goes alone, once the window is empty (capped at the limit).
+	const big = reserveIn(state, 3_000, 30, lim(500));
+	assert.equal(big.waitMs, 60_000 + WINDOW_MS - 3_000);
+	assert.equal(big.tokensInWindow, 0);
+	// A request without a token limit (NVIDIA) is held by the count only.
+	const plain = { times: [0, 0], blockedUntil: 0 };
+	assert.equal(reserveIn(plain, 0, 30).waitMs, 0);
+});
+
+test("token budget in the file, shared by two processes; a file written before tokens were kept still loads", async () => {
+	const file = join(mkdtempSync(join(tmpdir(), "router-tpm-")), "rate-budget-google.json");
+	writeFileSync(file, JSON.stringify({ times: [T0 - 30_000], blockedUntil: 0 })); // old format: no tokens
+	const [a, b] = await Promise.all([draw(file, 3, 50_000, 200_000), draw(file, 3, 50_000, 200_000)]);
+	const times = [...a, ...b].sort((x, y) => x - y);
+	// 200,000 a minute at 50,000 each: 4 at once, 4 more a minute later.
+	assert.deepEqual(times, [T0, T0, T0, T0, T0 + WINDOW_MS, T0 + WINDOW_MS]);
+});
+
+test("on Gemini, ~41K-token prompts are held to 200,000 tokens a minute; the wait is recorded", async () => {
+	const r = router({ forceFallbackAfterCall: 1 });
+	await feed(r, [toLightning[0], toLightning[1], ...ok(1_000, ULTRA)]);
+	const big = { input: 4_000, output: 100, cacheRead: 37_000, cacheWrite: 0 };
+	const waits: number[] = [];
+	let lastWait: Record<string, unknown> | undefined;
+	for (let i = 0; i < 6; i++) {
+		const now = 2_000 + i * 1_000;
+		const s = await r.handle({ type: "before_request", now, sent: { model: GEMINI, thinking: null }, promptChars: 100_000 });
+		const w = s.commands.find((c) => c.type === "wait");
+		waits.push(w && w.type === "wait" ? w.ms : 0);
+		if (s.records[0]?.type === "rate_wait") lastWait = s.records[0];
+		await r.handle({ type: "turn_end", now: now + 500, respondedAt: now + 500, served: { provider: "google", id: GEMINI }, usage: big, stopReason: "toolUse", tools: [] });
+	}
+	// Call 1's estimate is the payload (25,000); then the last prompt and answer, 41,100 each:
+	// 25,000 + 4 × 41,100 = 189,400 fits. The sixth would make 230,500; without the first (t=2 s) it is
+	// still 205,500, so it waits until the second (t=3 s) leaves the window too.
+	assert.deepEqual(waits.slice(0, 5), [0, 0, 0, 0, 0]);
+	assert.equal(waits[5], 3_000 + WINDOW_MS - 7_000);
+	assert.equal(lastWait?.tokens, 41_100);
+	assert.equal(lastWait?.tpm, 200_000);
+	assert.equal(lastWait?.tokensInLastMinute, 3 * 41_100);
 });

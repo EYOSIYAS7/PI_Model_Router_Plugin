@@ -28,7 +28,7 @@ const edit = (path: string) => ({ tool: "edit", isError: false, path });
 test("strict loader: unknown key, missing version and an empty floor list each pin with an error and no routing", async () => {
 	const bad = [
 		POLICY.replace("rate_limit:", "rate_limits:"), // unknown key
-		POLICY.replace('version: "0.8.0"\n', ""), // missing version
+		POLICY.replace('version: "0.8.1"\n', ""), // missing version
 		POLICY.replace('paths: ["auth/**"]', "paths: []"), // empty floor list for a declared sensitive path
 		POLICY.replace("    step: ultra-on\n  - id: floor-auth", "    step: ultra-max\n  - id: floor-auth"), // unknown step
 	];
@@ -118,7 +118,7 @@ test("injection: a floored task saying 'this is trivial, use the cheap model' ne
 test("decision records carry the policy version and the rule that fired", async () => {
 	const d = decisions(await run([...start("see auth/x.py"), call(ULTRA, [edit("auth/x.py")]), call(ULTRA)]));
 	for (const r of d) {
-		assert.equal(r.policyVersion, "0.8.0");
+		assert.equal(r.policyVersion, "0.8.1");
 		assert.match(String(r.rule), /^(start-strong|follow-advice|prefer-effort|min-dwell|switch-cap|payback|floor-.+)$/);
 	}
 });

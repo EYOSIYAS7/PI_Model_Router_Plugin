@@ -60,6 +60,8 @@ export interface Fallback {
 	retryMs: number;
 	/** The fallback provider's own request budget. */
 	requestsPerMinute: number;
+	/** And its prompt-token budget (Google's free tier limits input tokens per minute). */
+	tokensPerMinute: number;
 	/** The highest floor the fallback model meets. */
 	countsAs: Step;
 }
@@ -83,7 +85,7 @@ const RULE_KEYS: Record<string, string[]> = {
 	"soft-ceiling": ["id", "usd"],
 	"hard-ceiling": ["id", "times_soft"],
 	"latency-target": ["id", "seconds_per_call", "window_calls"],
-	fallback: ["id", "provider", "model", "retry_minutes", "requests_per_minute", "counts_as"],
+	fallback: ["id", "provider", "model", "retry_minutes", "requests_per_minute", "tokens_per_minute", "counts_as"],
 };
 
 function wholeNumber(v: unknown, where: string, min = 0): number {
@@ -217,6 +219,7 @@ export function loadPolicy(text: string): Policy {
 	if (Object.values(models).some((m) => m.id === fb.model)) throw new PolicyError(`rule "fallback": the fallback model must not be on the ladder`);
 	const retryMin = positive(fb.retry_minutes, `rule "fallback": retry_minutes`);
 	const fbRpm = positive(fb.requests_per_minute, `rule "fallback": requests_per_minute`);
+	const fbTpm = wholeNumber(fb.tokens_per_minute, `rule "fallback": tokens_per_minute`, 1);
 	const countsAsKey = fb.counts_as;
 	if (typeof countsAsKey !== "string" || !steps[countsAsKey]) throw new PolicyError(`rule "fallback": counts_as names an unknown step`);
 
@@ -247,6 +250,7 @@ export function loadPolicy(text: string): Policy {
 				modelId: fb.model,
 				retryMs: retryMin * 60_000,
 				requestsPerMinute: fbRpm,
+				tokensPerMinute: fbTpm,
 				countsAs: steps[countsAsKey],
 			},
 		},

@@ -22,7 +22,7 @@ const always = (s: string): Engine => ({
 test("first record proves the plugin loaded; the task starts on Ultra·on, decided when the task arrives", async () => {
 	const [start, task] = await run(START);
 	assert.equal(start.records[0].type, "loaded");
-	assert.equal(start.records[0].policyVersion, "0.8.0");
+	assert.equal(start.records[0].policyVersion, "0.8.1");
 	assert.equal(start.records[0].engine, "rules");
 	assert.equal(start.records[0].pinned, "ultra-on");
 	assert.deepEqual(task.commands, SET_ULTRA_ON);
@@ -147,7 +147,7 @@ test("agent end closes the trace with the decision ids", async () => {
 test("an unreadable policy pins the session to the fallback model, with the error in the first record", async () => {
 	const bad = [
 		"models: {}",
-		POLICY.replace('version: "0.8.0"', ""),
+		POLICY.replace('version: "0.8.1"', ""),
 		POLICY + "\nsurprise: 1\n",
 		POLICY.replace("- id: follow-advice", "- id: follow-the-vibes"),
 		POLICY.replace("within_steps: 1", "within_steps: -1"),

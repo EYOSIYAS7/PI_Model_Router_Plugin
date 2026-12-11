@@ -2,7 +2,7 @@
 # The engine (rules or judge) only advises; this file decides. Read by the router at the start of
 # every Pi session. Every decision record names this version and the id of the rule that fired, so
 # a run can be traced back to the exact policy it used.
-version: "0.8.0"
+version: "0.8.1"
 
 # Models the router may choose from. cache_block_tokens: the provider caches the prompt in blocks
 # of this size (measured 2026-12-08, docs/observations/2026-12-08-model-switch-experiment.md).
@@ -137,11 +137,14 @@ rules:
   # provider, for the rest of the task. It is never a step on the ladder (ADR 0001): it costs more
   # than Ultra. It counts as meeting floors up to counts_as, and its thinking level is never changed.
   # A refused Lightning call goes to Ultra at once if no ceiling holds the step down; otherwise it
-  # waits and retries Lightning. requests_per_minute: the fallback provider's own budget (Google's
-  # free tier allows 15).
+  # waits and retries Lightning. requests_per_minute and tokens_per_minute: the fallback provider's
+  # own budget. Google's free tier allows 15 requests and 250,000 input tokens a minute (cached
+  # tokens count); its token-limit refusal is one Pi does not retry, so the run would end. Each
+  # request reserves its estimated prompt size and waits until it fits.
   - id: fallback
     provider: google
     model: gemini-3.5-flash-lite
     retry_minutes: 2
     requests_per_minute: 12
+    tokens_per_minute: 200000
     counts_as: ultra-on

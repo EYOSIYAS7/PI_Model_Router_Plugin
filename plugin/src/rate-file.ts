@@ -33,7 +33,10 @@ export function fileBudget(file: string): RateBudget {
 			let state: BudgetState = { times: [], blockedUntil: 0 };
 			try {
 				const raw = JSON.parse(readFileSync(file, "utf8"));
-				if (Array.isArray(raw.times)) state = { times: raw.times, blockedUntil: Number(raw.blockedUntil) || 0 };
+				if (Array.isArray(raw.times)) {
+					state = { times: raw.times, blockedUntil: Number(raw.blockedUntil) || 0 };
+					if (Array.isArray(raw.tokens) && raw.tokens.length === raw.times.length) state.tokens = raw.tokens;
+				}
 			} catch {
 				// no file yet (or unreadable): start empty
 			}
@@ -52,7 +55,7 @@ export function fileBudget(file: string): RateBudget {
 	}
 
 	return {
-		reserve: (now, rpm) => withLock((s) => reserveIn(s, now, rpm)),
+		reserve: (now, rpm, tokens) => withLock((s) => reserveIn(s, now, rpm, tokens)),
 		blockUntil: (until) =>
 			withLock((s) => {
 				s.blockedUntil = Math.max(s.blockedUntil, until);
