@@ -11,6 +11,10 @@ Writes
                                     ids of every decision record), plus traces/<task-id>/<config>.<sub>.jsonl
                                     for each sub-task's child trace
 
+Model-written text is removed from the copied traces (scrub): a sub-task's spec (written by the parent
+model) becomes each field's length in characters; the judge engine's reasons become empty and an
+unparsable judge answer is not quoted. The rules engine's reasons are the plugin's own words and stay.
+
 The configuration comes from the job name's prefix (A-, B-, Best-, Judge-) unless given; the task id
 from Harbor's result.json. Re-running overwrites both files.
 """
@@ -62,6 +66,31 @@ def session_calls(trial: Path) -> tuple[list[dict], list[dict], list[str]]:
                     {"subtask": e.get("note"), "model": e.get("model"), "provider": e.get("provider"), "usage": usage_of(e.get("usage") or {})}
                 )
     return calls, subtask_calls, files
+
+
+def _text_len(v) -> int:
+    return len("\n".join(map(str, v)) if isinstance(v, list) else str(v if v is not None else ""))
+
+
+def scrub(r):
+    """A copy of a trace record with the text models wrote taken out (see the module docstring)."""
+    if isinstance(r, list):
+        return [scrub(x) for x in r]
+    if not isinstance(r, dict):
+        return r
+    out = {}
+    for k, v in r.items():
+        if k == "spec" and isinstance(v, dict):
+            out[k] = {f: _text_len(x) for f, x in v.items()}
+        else:
+            out[k] = scrub(v)
+    if out.get("engine") == "judge":
+        adv = out.get("advice")
+        if isinstance(adv, dict) and "reasons" in adv:
+            out["advice"] = {**adv, "reasons": []}
+        if isinstance(out.get("error"), str) and out["error"].startswith("unparsable"):
+            out["error"] = "unparsable (answer not copied)"
+    return out
 
 
 def seconds(span: dict | None) -> float | None:
@@ -121,12 +150,12 @@ def collect(job: Path, root: Path, config: str | None = None, task: str | None =
         outcome = {"type": "outcome", "task": tid, "config": cfg, "reward": reward, "exception": run["exception"], "decisions": decisions}
         out_trace = root / "traces" / tid / f"{cfg}.jsonl"
         out_trace.parent.mkdir(parents=True, exist_ok=True)
-        out_trace.write_text("".join(json.dumps(r) + "\n" for r in [*trace, outcome]))
+        out_trace.write_text("".join(json.dumps(scrub(r)) + "\n" for r in [*trace, outcome]))
         written.append(out_trace)
         for sub in sorted(trace_file.parent.glob("trace-subtask-*.jsonl")):
             sid = sub.stem.split("-subtask-")[-1]
             dst = out_trace.with_name(f"{cfg}.{sid}.jsonl")
-            dst.write_text(sub.read_text())
+            dst.write_text("".join(json.dumps(scrub(r)) + "\n" for r in read_jsonl(sub)))
             written.append(dst)
     return written
 

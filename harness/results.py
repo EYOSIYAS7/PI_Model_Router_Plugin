@@ -21,7 +21,7 @@ LABELS = {
     "B": "B: Pi pinned to Lightning·on",
     "Best": "Best: Pi with the router (rules engine)",
 }
-ID_RE = re.compile(r"\b[A-Za-z0-9][A-Za-z0-9_.-]*__[A-Za-z0-9_.-]+-\d+\b")
+ID_RE = re.compile(r"\b[A-Za-z0-9][A-Za-z0-9_.-]*__[A-Za-z0-9_.-]+-\d+(?:_[a-z]+)?\b")  # e.g. a__b-1, a__b-1_interface
 
 
 def heldout_ids(text: str) -> list[str]:

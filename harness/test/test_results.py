@@ -48,6 +48,10 @@ class ResultsTest(unittest.TestCase):
     def test_heldout_ids_are_read_from_free_text(self):
         self.assertEqual(results.heldout_ids("1. `a__b-1`\n- c.d__e-f-22 (x)\na__b-1"), ["a__b-1", "c.d__e-f-22"])
 
+    def test_heldout_ids_keep_a_variant_suffix(self):
+        text = "- o__f-776_interface: https://hub.example/tasks/swe-rebench/o__f-776_interface\n- c__c-2646"
+        self.assertEqual(results.heldout_ids(text), ["o__f-776_interface", "c__c-2646"])
+
 
 class CollectTest(unittest.TestCase):
     def test_collect_copies_numbers_and_traces_never_message_text(self):
@@ -107,6 +111,25 @@ class CollectTest(unittest.TestCase):
             self.assertEqual(run["env"], {})  # only ROUTER_ settings are kept
             last = json.loads((root / "traces/x__y-1/Best.jsonl").read_text().splitlines()[-1])
             self.assertEqual(last, {"type": "outcome", "task": "x__y-1", "config": "Best", "reward": 1.0, "exception": None, "decisions": ["d1"]})
+
+    def test_collect_removes_model_written_text_from_traces(self):
+        spec = {"goal": "MODEL GOAL TEXT", "relevant_files": ["a.py"], "facts": "F", "constraints": "C", "done_when": "D"}
+        judge = {"type": "decision", "id": "d1", "engine": "judge", "advice": {"step": "ultra-on", "confidence": 0.7, "reasons": ["MODEL REASON"]}}
+        rules = {"type": "decision", "id": "d2", "engine": "rules", "advice": {"step": "ultra-on", "confidence": 0.9, "reasons": ["no successful edit yet"]}}
+        records = [
+            judge,
+            rules,
+            {"type": "engine_call", "engine": "judge", "error": "unparsable: MODEL ANSWER"},
+            {"type": "subtask", "id": "s1", "status": "started", "spec": spec, "decision": judge},
+        ]
+        out = [collect.scrub(r) for r in records]
+        text = json.dumps(out)
+        for s in ("MODEL GOAL TEXT", "MODEL REASON", "MODEL ANSWER"):
+            self.assertNotIn(s, text)
+        self.assertEqual(out[1]["advice"]["reasons"], ["no successful edit yet"])  # the plugin's own words stay
+        self.assertEqual(out[0]["advice"]["confidence"], 0.7)
+        self.assertEqual(out[3]["spec"], {"goal": 15, "relevant_files": 4, "facts": 1, "constraints": 1, "done_when": 1})
+        self.assertEqual(records[0]["advice"]["reasons"], ["MODEL REASON"])  # the input is not changed
 
 
 if __name__ == "__main__":
