@@ -14,10 +14,17 @@ in exactly the same way.
   /logs/agent/router/trace.jsonl, which Harbor copies back into the trial's agent/ folder.
 
 Needs --ak max_turns=<n>: the plugin rides on the max-turns extension file.
+
+Every configuration also gets a Pi settings.json raising Pi's own retry count (PI_RETRIES): Pi's
+default (3 retries, 2/4/8 s) gives up after about a minute of 429s, before the plugin's two-minute
+NVIDIA retry window ends and it falls back to Gemini (ticket 09). Same setting for A, B and Best.
+The Gemini key reaches Pi as GEMINI_API_KEY (run.sh passes it with --ae as a ${...} template, so
+Harbor resolves it from the host and never writes it into the job files).
 """
 
 from __future__ import annotations
 
+import json
 import os
 import shlex
 from pathlib import Path
@@ -32,6 +39,9 @@ REMOTE_TRACE_FILE = "/logs/agent/router/trace.jsonl"
 # Harbor's per-trial download of nvm, Node and Pi, which failed twice on a slow link.
 PI_BUNDLE = Path(os.environ.get("PI_BUNDLE", Path.home() / "Documents/week1/pi-bundle"))
 REMOTE_PI_BUNDLE = "/opt/pi-bundle"
+# Pi's retry delays double from 2 s up to 60 s: 8 retries span about 4 minutes, past the plugin's
+# 2-minute NVIDIA window (and its own 429 back-off waits come on top).
+PI_RETRIES = 8
 
 # List prices in $ per million tokens (pricing/ snapshots); Pi uses them for its cost block.
 MODELS = [
@@ -90,6 +100,12 @@ class PinnedPi(Pi):
             await self.exec_as_root(
                 environment, command=f"chown -R {owner} {shlex.quote(REMOTE_PLUGIN_DIR)}"
             )
+        await self._upload_config_text(
+            environment,
+            content=json.dumps({"retry": {"enabled": True, "maxRetries": PI_RETRIES}}) + "\n",
+            remote_path=(_REMOTE_PI_CONFIG_DIR / "settings.json").as_posix(),
+            filename="settings.json",
+        )
         entry = (_REMOTE_PI_CONFIG_DIR / "router-entry.ts").as_posix()
         await self._upload_config_text(
             environment,

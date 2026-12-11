@@ -8,6 +8,9 @@
 #   Best = Pi with the routing plugin (plugin/), rules engine
 #   Judge = the same plugin and policy with the judge engine (tuning tasks only)
 #
+# FORCE_FALLBACK_AFTER=<n> (container check for ticket 09 only): after call n the plugin falls back to
+# Gemini as if NVIDIA had refused for two minutes. Use it with a TAG.
+#
 # Same Pi version, max_turns and rate limit (plugin/policy.yaml) for all three. Before each task
 # the quota guard checks that a task of up to max_turns calls still fits the NVIDIA budget. A (task, configuration) pair that already has a
 # result is skipped, so an interrupted run can be resumed by re-running the same command.
@@ -53,6 +56,7 @@ for task in "$@"; do
     --ak max_turns="$MAX_TURNS" --ak version="$PI_VERSION" --ak reasoning_effort=medium \
     -m "openai/$model" --base-url https://integrate.api.nvidia.com/v1 \
     --api-key-name NVIDIA_API_KEY --api-format openai_chat_completions \
+    --ae 'GEMINI_API_KEY=${GEMINI_API_KEY}' ${FORCE_FALLBACK_AFTER:+--ae ROUTER_FORCE_FALLBACK_AFTER=$FORCE_FALLBACK_AFTER} \
     --verifier-timeout-multiplier 3 --agent-setup-timeout-multiplier 3 \
     -o "$JOBS_DIR" --job-name "$job" || true
   python3 harness/quota.py record "$JOBS_DIR/$job"

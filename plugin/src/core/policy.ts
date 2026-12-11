@@ -47,7 +47,21 @@ export interface Policy {
 		softCeiling: { id: "soft-ceiling"; usd: number };
 		hardCeiling: { id: "hard-ceiling"; usd: number; timesSoft: number };
 		latencyTarget: { id: "latency-target"; secondsPerCall: number; windowCalls: number };
+		fallback: Fallback;
 	};
+}
+
+/** The fallback model (ticket 09, ADR 0001): a second provider, never a step on the ladder. */
+export interface Fallback {
+	id: "fallback";
+	provider: string;
+	modelId: string;
+	/** How long NVIDIA refusals are retried before falling back. */
+	retryMs: number;
+	/** The fallback provider's own request budget. */
+	requestsPerMinute: number;
+	/** The highest floor the fallback model meets. */
+	countsAs: Step;
 }
 
 export class PolicyError extends Error {}
@@ -69,6 +83,7 @@ const RULE_KEYS: Record<string, string[]> = {
 	"soft-ceiling": ["id", "usd"],
 	"hard-ceiling": ["id", "times_soft"],
 	"latency-target": ["id", "seconds_per_call", "window_calls"],
+	fallback: ["id", "provider", "model", "retry_minutes", "requests_per_minute", "counts_as"],
 };
 
 function wholeNumber(v: unknown, where: string, min = 0): number {
@@ -195,6 +210,15 @@ export function loadPolicy(text: string): Policy {
 	if (timesSoft < 1) throw new PolicyError(`rule "hard-ceiling": times_soft must be 1 or more`);
 	const latencyS = positive(seen["latency-target"].seconds_per_call, `rule "latency-target": seconds_per_call`);
 	const latencyWindow = wholeNumber(seen["latency-target"].window_calls, `rule "latency-target": window_calls`, 1);
+	const fb = seen.fallback;
+	if (typeof fb.provider !== "string" || fb.provider === "" || typeof fb.model !== "string" || fb.model === "") {
+		throw new PolicyError(`rule "fallback" needs provider and model`);
+	}
+	if (Object.values(models).some((m) => m.id === fb.model)) throw new PolicyError(`rule "fallback": the fallback model must not be on the ladder`);
+	const retryMin = positive(fb.retry_minutes, `rule "fallback": retry_minutes`);
+	const fbRpm = positive(fb.requests_per_minute, `rule "fallback": requests_per_minute`);
+	const countsAsKey = fb.counts_as;
+	if (typeof countsAsKey !== "string" || !steps[countsAsKey]) throw new PolicyError(`rule "fallback": counts_as names an unknown step`);
 
 	return {
 		version: raw.version,
@@ -217,6 +241,14 @@ export function loadPolicy(text: string): Policy {
 			softCeiling: { id: "soft-ceiling", usd: softUsd },
 			hardCeiling: { id: "hard-ceiling", usd: softUsd * timesSoft, timesSoft },
 			latencyTarget: { id: "latency-target", secondsPerCall: latencyS, windowCalls: latencyWindow },
+			fallback: {
+				id: "fallback",
+				provider: fb.provider,
+				modelId: fb.model,
+				retryMs: retryMin * 60_000,
+				requestsPerMinute: fbRpm,
+				countsAs: steps[countsAsKey],
+			},
 		},
 	};
 }

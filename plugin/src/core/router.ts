@@ -4,8 +4,12 @@
 // engines share one interface: the rules engine (Best) and the judge engine (judge.ts, an LLM on
 // Lightning). Swapping the engine changes nothing in the policy.
 // The engineer's controls (ticket 07): `/route` text, `/route off|on`, and a receipt at agent_end.
-// Not yet here (later tickets, same interface): fallback, sub-tasks.
-import { loadPolicy, PolicyError, type Policy, type Step } from "./policy.ts";
+// The fallback chain (ticket 09): a refused Lightning call goes to Ultra if the band allows; NVIDIA
+// refusals are retried for the policy's retry_minutes, then the task goes on on the fallback model
+// (Gemini, ADR 0001), whose requests get a placeholder thought signature (the `sign_tool_calls`
+// command, issued only then).
+// Not yet here (later tickets, same interface): sub-tasks.
+import { loadPolicy, PolicyError, type ModelRef, type Policy, type Step } from "./policy.ts";
 import { pathMatches, repoRelative, textMentions } from "./floors.ts";
 import { overlaps, parsePatch, shiftRange, testResult, type LineRange } from "./signals.ts";
 import { backoffMs, memoryBudget, type RateBudget } from "./rate-budget.ts";
@@ -22,7 +26,7 @@ import {
 	type SwitchEstimate,
 } from "./estimator.ts";
 
-export const PLUGIN_VERSION = "0.7.0";
+export const PLUGIN_VERSION = "0.8.0";
 
 export interface Usage {
 	input: number;
@@ -75,7 +79,10 @@ export type CoreEvent =
 	  }
 	/** Pi compacted the session (its own threshold compaction; the plugin never triggers one). */
 	| { type: "compaction"; now: number; reason: string | null; tokensBefore: number | null }
-	/** The provider answered a request (Pi's after_provider_response). A 429 starts a shared back-off. */
+	/**
+	 * The provider answered a request (Pi's after_provider_response). A 429 starts a shared back-off;
+	 * a 429 or a server error (5xx) is a refusal and starts the fallback clock.
+	 */
 	| { type: "provider_response"; now: number; status: number; retryAfterMs?: number | null }
 	/** The engineer typed `/route [off|on|status]`. */
 	| { type: "route"; now: number; args: string }
@@ -85,7 +92,16 @@ export type Command =
 	| { type: "set_model"; provider: string; id: string }
 	| { type: "set_thinking"; on: boolean }
 	/** Hold the request this long, so the session stays under the policy's requests per minute. */
-	| { type: "wait"; ms: number };
+	| { type: "wait"; ms: number }
+	/**
+	 * Only in a Gemini fallback, for the request about to go to Gemini: add the placeholder thought
+	 * signature to every function call that has none (Pi strips other models' signatures, and Gemini
+	 * rejects unsigned calls with HTTP 400). The only request rewrite outside sub-tasks.
+	 */
+	| { type: "sign_tool_calls"; signature: string };
+
+/** Observed to make Gemini accept unsigned function calls (2026-12-08, finding 7); not documented. */
+export const PLACEHOLDER_SIGNATURE = "skip_thought_signature_validator";
 
 /** Used when the policy cannot be read: still never exceed NVIDIA's limit. */
 export const FALLBACK_RPM = 30;
@@ -194,6 +210,8 @@ interface Pending {
 	/** Steps a ceiling or the latency target held the decision back from (floors still win). */
 	blocked: { rule: string; step: string }[];
 	floors: ActiveFloor[];
+	/** The fallback chain changed this decision's step after a refusal (ticket 09). */
+	fallback: { from: string; rule: string; reason: string } | null;
 }
 
 /** A ceiling or latency breach, kept for the receipt (ticket 07). */
@@ -241,6 +259,13 @@ export interface RouterOptions {
 	prices?: PriceTable;
 	/** The request budget shared by every process using the same API key (ticket 08). Default: this process only. */
 	budget?: RateBudget;
+	/** The fallback provider's own budget (ticket 09). Default: this process only. */
+	fallbackBudget?: RateBudget;
+	/**
+	 * For the container check only (ROUTER_FORCE_FALLBACK_AFTER): after this call, act as if NVIDIA
+	 * had refused for the whole retry time, and fall back.
+	 */
+	forceFallbackAfterCall?: number;
 }
 
 export interface Router {
@@ -279,7 +304,14 @@ export function createRouter(opts: RouterOptions): Router {
 	const decided: string[] = [];
 	const iso = (now: number) => new Date(now).toISOString();
 	const budget = opts.budget ?? memoryBudget();
-	let rateLimited = 0; // 429s in a row
+	const fallbackBudget = opts.fallbackBudget ?? memoryBudget();
+	const rateLimited: Record<string, number> = {}; // 429s in a row, by provider
+	// Fallback chain (ticket 09).
+	let refusedSince: number | null = null; // the first refusal since the last answered call
+	let refusals = 0; // refused or failed attempts since then
+	let lastRequestProvider: string | null = null;
+	let waitRecorded = false; // a "wait" fallback record was written for this run of refusals
+	let fallbackStep: Step | null = null; // set while the task runs on the fallback model
 	const prices = opts.prices ?? {};
 	const cache: Record<string, ModelCacheState> = {}; // by policy model name
 	const callsByModel: Record<string, number> = {};
@@ -397,7 +429,8 @@ export function createRouter(opts: RouterOptions): Router {
 	/** Stay on the current model vs switch to `to` (or the other model), for the record and payback. */
 	function estimate(p: Policy, now: number, to: Step | null): Estimates {
 		const none: Estimates = { basis: "list-price estimate, USD", stay: null, switch: null, payback: null };
-		if (!current) return none;
+		// On the fallback model nothing is switched until the task ends: no estimate to make.
+		if (!current || current === fallbackStep) return none;
 		const cur = current.model;
 		const target = to && to.model.name !== cur.name ? to.model : Object.values(p.models).find((m) => m.name !== cur.name);
 		const curPrice = prices[cur.id];
@@ -519,9 +552,9 @@ export function createRouter(opts: RouterOptions): Router {
 
 	// The shared budget: a sliding one-minute window across every process on the key, plus any
 	// 429 back-off. If the window is full, wait until its oldest request leaves it.
-	async function throttle(now: number): Promise<StepResult> {
-		const rpm = policy?.requestsPerMinute ?? FALLBACK_RPM;
-		const slot = await budget.reserve(now, rpm);
+	async function throttle(now: number, toFallback = false): Promise<StepResult> {
+		const rpm = toFallback ? policy!.rules.fallback.requestsPerMinute : (policy?.requestsPerMinute ?? FALLBACK_RPM);
+		const slot = await (toFallback ? fallbackBudget : budget).reserve(now, rpm);
 		if (slot.waitMs <= 0) return { commands: [], records: [] };
 		return {
 			commands: [{ type: "wait", ms: slot.waitMs }],
@@ -532,6 +565,7 @@ export function createRouter(opts: RouterOptions): Router {
 					ms: slot.waitMs,
 					rpm,
 					inLastMinute: slot.inWindow,
+					...(toFallback ? { provider: policy!.rules.fallback.provider } : {}),
 					...(slot.blockedUntil !== null ? { backoffUntil: iso(slot.blockedUntil) } : {}),
 				},
 			],
@@ -578,6 +612,35 @@ export function createRouter(opts: RouterOptions): Router {
 			latencyMedianS: latencyMedian(p),
 		};
 		const steps = [...p.ladder].reverse().map((s) => s.id);
+		if (fallbackStep) {
+			// On the fallback model for the rest of the task: no engine call, no switch, and its
+			// thinking level is never changed. Every floor is met up to the fallback's counts_as.
+			pendingFrom = current;
+			callsOnModelBefore = callsOnModel;
+			decisions += 1;
+			pending = {
+				id: `d${decisions}`,
+				call: call + 1,
+				ts: iso(now),
+				point,
+				inputs,
+				advice: lastAdvice ?? { step: fallbackStep.id, confidence: 1, reasons: [] },
+				consulted: false,
+				engineCall: null,
+				rule: p.rules.fallback.id,
+				step: fallbackStep,
+				switched: false,
+				effortChanged: false,
+				sent: null,
+				estimates: estimate(p, now, null),
+				refused: null,
+				blocked: [],
+				floors: [...floors.values()].map(({ id, kind, step: s, sinceCall, trigger }) => ({ id, kind, step: s, sinceCall, trigger })),
+				fallback: null,
+			};
+			current = fallbackStep;
+			return { commands: [], records: [] };
+		}
 		let advice: Advice;
 		let engineCall: EngineCall | null = null;
 		const consulted = engine.consultedAt.includes(point) || lastAdvice === null;
@@ -678,6 +741,7 @@ export function createRouter(opts: RouterOptions): Router {
 			refused,
 			blocked,
 			floors: [...floors.values()].map(({ id, kind, step: s, sinceCall, trigger }) => ({ id, kind, step: s, sinceCall, trigger })),
+			fallback: null,
 		};
 		if (switched || !current) {
 			if (switched) modelSwitches += 1;
@@ -697,7 +761,12 @@ export function createRouter(opts: RouterOptions): Router {
 		async handle(e: CoreEvent): Promise<StepResult> {
 			if (e.type === "before_request") {
 				if (pending && e.sent) pending.sent = e.sent;
-				const t = await throttle(e.now);
+				// A request to the fallback model draws from its own budget and carries the placeholder
+				// signature; nothing else is ever rewritten.
+				const toFallback = !!fallbackStep && (e.sent?.model == null || e.sent.model === fallbackStep.model.id);
+				lastRequestProvider = toFallback ? fallbackStep!.model.provider : (current?.model.provider ?? null);
+				const t = await throttle(e.now, toFallback);
+				if (toFallback) t.commands.push({ type: "sign_tool_calls", signature: PLACEHOLDER_SIGNATURE });
 				// A call's latency starts at its first request, once any rate-limit wait is over.
 				if (policy && callStart === null) {
 					const w = t.commands.find((x) => x.type === "wait");
@@ -728,13 +797,24 @@ export function createRouter(opts: RouterOptions): Router {
 
 			if (e.type === "provider_response") {
 				// Kept even when routing is off or the policy failed: the rate limit always applies.
-				if (e.status !== 429) {
-					if (e.status >= 200 && e.status < 300) rateLimited = 0;
+				const provider = lastRequestProvider ?? "nvidia";
+				if (e.status >= 200 && e.status < 300) {
+					rateLimited[provider] = 0;
 					return { commands: [], records: [] };
 				}
-				rateLimited += 1;
-				const ms = backoffMs(rateLimited, e.retryAfterMs ?? null);
-				await budget.blockUntil(e.now + ms);
+				if (e.status !== 429 && e.status < 500) return { commands: [], records: [] };
+				// A refusal: the fallback clock runs from the first one since the last answered call.
+				refusedSince ??= e.now;
+				if (e.status !== 429) {
+					return {
+						commands: [],
+						records: [{ type: "provider_error", ts: iso(e.now), status: e.status, provider, refusedForMs: e.now - refusedSince }],
+					};
+				}
+				rateLimited[provider] = (rateLimited[provider] ?? 0) + 1;
+				const ms = backoffMs(rateLimited[provider], e.retryAfterMs ?? null);
+				const onFallback = !!fallbackStep && provider === fallbackStep.model.provider;
+				await (onFallback ? fallbackBudget : budget).blockUntil(e.now + ms);
 				return {
 					commands: [],
 					records: [
@@ -742,7 +822,8 @@ export function createRouter(opts: RouterOptions): Router {
 							type: "rate_limited",
 							ts: iso(e.now),
 							status: 429,
-							inARow: rateLimited,
+							provider,
+							inARow: rateLimited[provider],
 							backoffMs: ms,
 							retryAfterMs: e.retryAfterMs ?? null,
 							// Pi retries the request; the budget holds it (and every other process) until then.
@@ -785,6 +866,8 @@ export function createRouter(opts: RouterOptions): Router {
 				taskText = e.taskText;
 				root = e.root ?? null;
 				started = true;
+				// The fallback lasts for the rest of a task: a new task tries NVIDIA again.
+				fallbackStep = null;
 				const records: TraceRecord[] = [];
 				for (const f of policy.pathFloors) {
 					const g = f.paths.find((x) => textMentions(taskText, x));
@@ -802,25 +885,29 @@ export function createRouter(opts: RouterOptions): Router {
 				// but its usage, if any.
 				callStart = null;
 				if (e.served) addCost(e.served.id, e.usage);
-				return {
-					commands: [],
-					records: [
-						{
-							type: "call_failed",
-							ts: iso(e.now),
-							call: call + 1,
-							decision: pending?.id ?? null,
-							served: e.served?.id ?? null,
-							error: (e.errorMessage ?? "").slice(0, 300) || null,
-						},
-					],
+				// A failed attempt with no refusal seen (a dropped stream) starts the clock too.
+				refusedSince ??= e.now;
+				refusals += 1;
+				const failed: TraceRecord = {
+					type: "call_failed",
+					ts: iso(e.now),
+					call: call + 1,
+					decision: pending?.id ?? null,
+					served: e.served?.id ?? null,
+					error: (e.errorMessage ?? "").slice(0, 300) || null,
 				};
+				if (!on || !current || fallbackStep) return { commands: [], records: [failed] };
+				const fb = refused(policy, e.now, "refused");
+				return { commands: fb.commands, records: [failed, ...fb.records] };
 			}
 
 			if (e.type === "turn_end") {
 				// A task_start the adapter missed: decide now, so no call goes unrecorded.
 				if (on && !pending && call === 0 && decisions === 0) await decide(e.now, "task_start");
 				call += 1;
+				refusedSince = null;
+				refusals = 0;
+				waitRecorded = false;
 				callLog.push({
 					call,
 					model: e.served?.id ?? null,
@@ -899,6 +986,7 @@ export function createRouter(opts: RouterOptions): Router {
 						refused: pending.refused,
 						blocked: pending.blocked,
 						floors: pending.floors,
+						fallback: pending.fallback,
 						served: e.served?.id ?? null,
 						applied: e.served
 							? e.served.id === pending.step.model.id && (pending.sent?.thinking ?? pending.step.thinking) === pending.step.thinking
@@ -916,6 +1004,12 @@ export function createRouter(opts: RouterOptions): Router {
 				// Started off by configuration (A, B): nothing in the trace but the rate limit, as before.
 				if (!on) return { commands: [], records: traced() ? [...floorRecords, ...breachRecords] : [] };
 				const next = await decide(e.now, signalRaised ? "step_up_signal" : "after_call");
+				// The container check's switch: NVIDIA counts as refused for the whole retry time now.
+				if (opts.forceFallbackAfterCall === call && !fallbackStep) {
+					const fb = refused(policy, e.now, "forced");
+					// The fallback replaces the decision just made: Pi gets only the fallback's command.
+					return { commands: fb.commands, records: [...records, ...floorRecords, ...breachRecords, ...next.records, ...fb.records] };
+				}
 				return { commands: next.commands, records: [...records, ...floorRecords, ...breachRecords, ...next.records] };
 			}
 
@@ -940,6 +1034,77 @@ export function createRouter(opts: RouterOptions): Router {
 			};
 		},
 	};
+
+	/**
+	 * The fallback chain, after a refused attempt (or the forced switch). Changes the pending
+	 * decision's step, so Pi's retry goes where the chain says. Never below a floor:
+	 * - a refused call on a model below the ladder's top (Lightning) goes to the top model, same
+	 *   thinking, if no ceiling holds the step down; otherwise it waits (Pi retries Lightning);
+	 * - a refused call on the top model (Ultra) is retried on NVIDIA until the refusals have lasted
+	 *   retry_minutes, then goes to the fallback model for the rest of the task.
+	 */
+	function refused(p: Policy, now: number, why: "refused" | "forced"): StepResult {
+		const fb = p.rules.fallback;
+		const from = current as Step;
+		const top = p.ladder[p.ladder.length - 1];
+		const forMs = now - (refusedSince ?? now);
+		const base = {
+			type: "fallback",
+			ts: iso(now),
+			afterCall: call,
+			decision: pending?.id ?? null,
+			from: { step: from.id, model: from.model.id },
+			refusedForMs: why === "forced" ? null : forMs,
+			attempts: why === "forced" ? null : refusals,
+		};
+		const retarget = (step: Step, reason: string) => {
+			if (pending) {
+				pending.fallback = { from: pending.step.id, rule: pending.rule, reason };
+				pending.step = step;
+				pending.rule = fb.id;
+				pending.switched = pendingFrom !== null && pendingFrom.model.name !== step.model.name;
+				pending.effortChanged = false;
+			}
+			current = step;
+			callsOnModel = 0;
+		};
+		if (from.model.name !== top.model.name && why === "refused") {
+			const up = p.ladder.find((s) => s.model.name === top.model.name && s.thinking === from.thinking) ?? top;
+			const held = ceiling(p);
+			if (held !== null) {
+				// A ceiling holds the step down: Ultra is outside the band. Wait for Lightning.
+				if (waitRecorded) return { commands: [], records: [] };
+				waitRecorded = true;
+				const reason = `${stepName(from.id)} refused; ${stepName(up.id)} is outside the band (${held} ceiling): waiting for ${from.model.id}`;
+				return { commands: [], records: [{ ...base, action: "wait", to: null, reason }] };
+			}
+			const reason = `${stepName(from.id)} refused: the next attempt goes to ${stepName(up.id)}`;
+			retarget(up, reason);
+			return {
+				commands: [
+					{ type: "set_model", provider: up.model.provider, id: up.model.id },
+					{ type: "set_thinking", on: up.thinking },
+				],
+				records: [{ ...base, action: "switch", to: { step: up.id, model: up.model.id }, reason }],
+			};
+		}
+		if (why === "refused" && forMs < fb.retryMs) return { commands: [], records: [] }; // retry NVIDIA
+		// No cache estimate for the fallback model: a block this large makes the expected cache 0.
+		const model: ModelRef = { name: fb.id, provider: fb.provider, id: fb.modelId, cacheBlockTokens: Number.MAX_SAFE_INTEGER };
+		// Thinking as it is now: the fallback's thinking level is never changed.
+		const step: Step = { id: fb.id, rank: fb.countsAs.rank, model, thinking: from.thinking };
+		const reason =
+			why === "forced"
+				? "forced by ROUTER_FORCE_FALLBACK_AFTER (container check): NVIDIA treated as refused"
+				: `NVIDIA refused for ${Math.round(forMs / 1000)} s (${refusals} attempts): the task goes on on ${fb.modelId}`;
+		retarget(step, reason);
+		fallbackStep = step;
+		return {
+			// No set_thinking: the fallback's thinking level is never changed.
+			commands: [{ type: "set_model", provider: fb.provider, id: fb.modelId }],
+			records: [{ ...base, action: "fallback", to: { step: fb.id, model: fb.modelId, countsAs: fb.countsAs.id }, reason }],
+		};
+	}
 
 	function makeReceipt(now: number) {
 		return buildReceipt({
@@ -971,6 +1136,7 @@ export function createRouter(opts: RouterOptions): Router {
 			estimates: p.estimates,
 			refused: p.refused,
 			blocked: p.blocked,
+			fallback: p.fallback,
 		};
 	}
 
@@ -997,6 +1163,7 @@ export function createRouter(opts: RouterOptions): Router {
 			}
 			if (!current || current.model.name !== pin.model.name) callsOnModel = 0;
 			current = pin;
+			fallbackStep = null; // the engineer's choice: back to the pinned model, fallback or not
 			const was = on;
 			on = false;
 			return {

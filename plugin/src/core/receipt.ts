@@ -244,6 +244,7 @@ export function receiptText(r: Receipt): string {
 
 /** "Ultra·on" from a step id like "ultra-on". */
 export function stepName(id: string): string {
+	if (!id.includes("-")) return `${id.charAt(0).toUpperCase()}${id.slice(1)}`; // "fallback"
 	const [m, t] = id.split("-");
 	return `${m.charAt(0).toUpperCase()}${m.slice(1)}·${t}`;
 }
@@ -260,12 +261,14 @@ export function decisionText(d: TraceRecord, pendingNext = false): string {
 	const refused = d.refused as { step: string; rule: string } | null;
 	const blocked = (d.blocked as { rule: string; step: string }[] | undefined) ?? [];
 	const change = dec.switched ? "switch model" : dec.effortChanged ? "change thinking only" : "stay";
-	const head = `${d.id} ${pendingNext ? `(for the next call, ${d.call})` : `call ${d.call}`}: ${stepName(dec.step)} (${short(dec.model)}, thinking ${dec.step.endsWith("-on") ? "on" : "off"}), ${change}. Rule: ${d.rule}.`;
+	const head = `${d.id} ${pendingNext ? `(for the next call, ${d.call})` : `call ${d.call}`}: ${stepName(dec.step)} (${short(dec.model)}, thinking ${dec.step.endsWith("-on") ? "on" : dec.step.endsWith("-off") ? "off" : "unchanged"}), ${change}. Rule: ${d.rule}.`;
 	const parts = [head];
 	parts.push(
 		`  The ${d.engine} engine ${d.consulted ? "advised" : "had advised"} ${stepName(adv.step)} (confidence ${adv.confidence}): ${adv.reasons.join("; ") || "no reason given"}.`,
 	);
 	if (refused) parts.push(`  ${stepName(refused.step)} was refused by ${refused.rule}.`);
+	const fb = d.fallback as { from: string; rule: string; reason: string } | null | undefined;
+	if (fb) parts.push(`  Fallback: ${fb.reason} (the decision was ${stepName(fb.from)} by ${fb.rule}).`);
 	for (const b of blocked) parts.push(`  ${stepName(b.step)} was held back by ${b.rule}.`);
 	if (est?.stay || est?.switch) {
 		const s = est.stay ? `stay on ${short(est.stay.model)} ${usd(est.stay.usd)}${est.stay.cold ? ` (cache cold: ${est.stay.cold})` : ""}` : "stay: n/a";

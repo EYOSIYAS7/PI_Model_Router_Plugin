@@ -14,12 +14,19 @@
 //   ROUTER_RATE_FILE        the request budget shared by every Pi process on the NVIDIA key (ticket 08).
 //                           Default: rate-budget-nvidia.json next to the trace file. Set for this
 //                           process so that child processes (sub-tasks) inherit it.
+//   ROUTER_FALLBACK_RATE_FILE the fallback provider's own budget (ticket 09). Default:
+//                           rate-budget-google.json next to the trace file. Inherited the same way.
+//   ROUTER_FORCE_FALLBACK_AFTER=<n>  container check only: after call n, act as if NVIDIA had refused
+//                           for the whole retry time and fall back to Gemini.
+//
+// The fallback model (Gemini) is Pi's built-in "google" provider: GEMINI_API_KEY must be in Pi's
+// environment, or setModel refuses it (an "error" record says so).
 //
 // Command: /route (the last five decisions), /route off (pinned model, no routing), /route on.
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { createRouter, rulesEngine, type Command, type CoreEvent, type Engine, type TraceRecord } from "./core/router.ts";
+import { createRouter, rulesEngine, type Command, type CoreEvent, type Engine, type StepResult, type TraceRecord } from "./core/router.ts";
 import { createJudgeEngine } from "./core/judge.ts";
 import { fileBudget } from "./rate-file.ts";
 
@@ -114,7 +121,18 @@ export default function routerExtension(pi: any): void {
 	const file = traceFile();
 	const rateFile = (process.env.ROUTER_RATE_FILE ??= join(dirname(file), "rate-budget-nvidia.json"));
 	const budget = fileBudget(rateFile);
-	const router = createRouter({ policyText, fallbackPinned: PINNED, routing, engine, prices, budget });
+	const fallbackRateFile = (process.env.ROUTER_FALLBACK_RATE_FILE ??= join(dirname(file), "rate-budget-google.json"));
+	const forced = Number(process.env.ROUTER_FORCE_FALLBACK_AFTER);
+	const router = createRouter({
+		policyText,
+		fallbackPinned: PINNED,
+		routing,
+		engine,
+		prices,
+		budget,
+		fallbackBudget: fileBudget(fallbackRateFile),
+		forceFallbackAfterCall: Number.isInteger(forced) && forced > 0 ? forced : undefined,
+	});
 	let respondedAt: number | undefined; // when the last assistant message ended
 	let compactReason: string | null = null;
 	let ended = false; // the receipt for the current run is written
@@ -137,6 +155,7 @@ export default function routerExtension(pi: any): void {
 				await new Promise((resolve) => setTimeout(resolve, c.ms));
 				continue;
 			}
+			if (c.type === "sign_tool_calls") continue; // applied to the payload in before_provider_request
 			if (c.type === "set_thinking") {
 				// "on" is Pi's medium level: it is what configuration A runs (Harbor --thinking medium).
 				// On NVIDIA only on/off reaches the wire (chat_template_kwargs.enable_thinking).
@@ -160,7 +179,7 @@ export default function routerExtension(pi: any): void {
 		}
 	}
 
-	async function step(e: CoreEvent, ctx: any): Promise<void> {
+	async function step(e: CoreEvent, ctx: any): Promise<StepResult> {
 		lastCtx = ctx;
 		const out = await router.handle(e);
 		write(out.records);
@@ -173,6 +192,7 @@ export default function routerExtension(pi: any): void {
 			writeFileSync(receiptFile.replace(/\.json$/, "") + ".txt", (out.text ?? "") + "\n");
 		}
 		if (out.text) show(out.text, ctx);
+		return out;
 	}
 
 	pi.registerCommand("route", {
@@ -201,8 +221,23 @@ export default function routerExtension(pi: any): void {
 		const p = e.payload ?? {};
 		const flag = p.chat_template_kwargs?.enable_thinking;
 		const sent = { model: typeof p.model === "string" ? p.model : null, thinking: typeof flag === "boolean" ? flag : null };
-		await step({ type: "before_request", now: Date.now(), sent }, ctx);
-		return undefined; // payload unchanged
+		const out = await step({ type: "before_request", now: Date.now(), sent }, ctx);
+		const sign = out.commands.find((c) => c.type === "sign_tool_calls");
+		// Only in a Gemini fallback (the core issues the command then and never otherwise): Pi drops
+		// other models' thought signatures, and Gemini rejects unsigned function calls with HTTP 400.
+		if (!sign || sign.type !== "sign_tool_calls" || !Array.isArray(p.contents)) return undefined; // payload unchanged
+		let signed = 0;
+		for (const c of p.contents) {
+			for (const part of c?.parts ?? []) {
+				if (part?.functionCall && !part.thoughtSignature) {
+					part.thoughtSignature = sign.signature;
+					signed += 1;
+				}
+			}
+		}
+		if (!signed) return undefined;
+		write([{ type: "signature_placeholder", ts: new Date().toISOString(), model: sent.model, functionCalls: signed }]);
+		return p;
 	});
 
 	// A 429 starts a back-off that every process on the budget honours; Pi then retries.
