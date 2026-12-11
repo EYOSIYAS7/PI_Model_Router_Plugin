@@ -18,6 +18,10 @@ Needs --ak max_turns=<n>: the plugin rides on the max-turns extension file.
 Every configuration also gets a Pi settings.json raising Pi's own retry count (PI_RETRIES): Pi's
 default (3 retries, 2/4/8 s) gives up after about a minute of 429s, before the plugin's two-minute
 NVIDIA retry window ends and it falls back to Gemini (ticket 09). Same setting for A, B and Best.
+Every configuration also replaces Harbor's max-turns extension with one that counts only answered
+model calls: Harbor's counts every turn_end, so failed attempts (a 429 or 503 that Pi retries) used
+up the turn budget (run p081-fb: 52 calls + 9 failed attempts hit max_turns=60 and Pi was aborted).
+Same prompt line and the same abort; only the count differs.
 The Gemini key reaches Pi as GEMINI_API_KEY (run.sh passes it with --ae as a ${...} template, so
 Harbor resolves it from the host and never writes it into the job files).
 """
@@ -65,6 +69,29 @@ COMPAT = {
 class PinnedPi(Pi):
     ROUTING = "off"
     ENGINE = "rules"
+
+    @staticmethod
+    def _build_max_turns_extension(max_turns: int) -> str:
+        # Harbor's extension, except that a turn counts only if the model answered: a failed
+        # attempt (stopReason "error", which Pi retries) or an aborted one is not a turn.
+        return f"""export default function (pi: any) {{
+  const maxTurns = {max_turns};
+  let completedTurns = 0;
+
+  pi.on("before_agent_start", (event: any) => ({{
+    systemPrompt: `${{event.systemPrompt}}\n\nYou have a hard budget of ${{maxTurns}} model turns. Complete the task and provide your final answer within that budget.`,
+  }}));
+
+  pi.on("turn_end", (event: any, ctx: any) => {{
+    const stop = event?.message?.stopReason;
+    if (stop === "error" || stop === "aborted") return;
+    completedTurns += 1;
+    if (completedTurns >= maxTurns) {{
+      ctx.abort();
+    }}
+  }});
+}}
+"""
 
     async def install(self, environment) -> None:
         if not (PI_BUNDLE / "bin" / "pi").exists():

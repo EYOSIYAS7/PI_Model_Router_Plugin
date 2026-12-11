@@ -108,6 +108,10 @@ one, with 135-167K tokens in the minute before each held request. Estimated $0.0
 
 New finding: the run ended at Harbor's `max_turns` (60): Harbor's max-turns extension counts every
 `turn_end`, failed attempts included, and 52 calls + 9 failed attempts reached 60, so Pi was aborted (the fix
-was already in, so the reward stands). Retries on refusals therefore use up the turn budget, for A and B as
-well as Best. Open: count only answered turns (our own max-turns extension in `router_pi_agent.py`), or
-leave Harbor's and say so.
+was already in, so the reward stands). Retries on refusals therefore used up the turn budget, for A and B as
+well as Best. **Fixed (user's choice, 2026-12-11):** `PinnedPi._build_max_turns_extension` in
+`harness/router_pi_agent.py` replaces Harbor's for every configuration. It is Harbor's text, the same prompt
+line and abort, except that a `turn_end` with stopReason `error` or `aborted` is not counted. Checked by
+generating the file and driving it with a fake Pi (2 answered + 3 failed: no abort; 3rd answered: abort). Not
+yet seen in a container. Runs before this change (all of 2026-12-10's) counted failed attempts; only p081-fb
+reached the limit because of them.
