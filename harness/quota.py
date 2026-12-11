@@ -8,7 +8,10 @@
 Ledger: $JOBS_DIR/quota-ledger.jsonl (outside the repo). Calls are counted from Pi's own session
 files, one assistant message = one LLM call. Budgets (whole week, all configurations):
     NVIDIA_CALL_BUDGET  (default 1500)  all NVIDIA calls
-    ULTRA_CALL_BUDGET   (default 600)   calls to Nemotron 3 Ultra, the scarce one
+    ULTRA_CALL_BUDGET   (default 800)   calls to Nemotron 3 Ultra, the scarce one. Raised from 600 on
+                                        2026-12-11 (user's decision): A needs ~60 Ultra calls a task, and
+                                        build.nvidia.com is reported to have no credit system now, only a
+                                        per-minute rate limit; both budgets are our own guesses
     ULTRA_RESERVE       (default 0)     Ultra calls kept back, e.g. for the held-out runs: set it
                                         while tuning so tuning can't eat into them
 """
@@ -23,7 +26,7 @@ from pathlib import Path
 JOBS_DIR = Path(os.environ.get("JOBS_DIR", Path.home() / "Documents/week1/harbor-jobs"))
 LEDGER = JOBS_DIR / "quota-ledger.jsonl"
 NVIDIA_BUDGET = int(os.environ.get("NVIDIA_CALL_BUDGET", 1500))
-ULTRA_BUDGET = int(os.environ.get("ULTRA_CALL_BUDGET", 600))
+ULTRA_BUDGET = int(os.environ.get("ULTRA_CALL_BUDGET", 800))
 ULTRA_RESERVE = int(os.environ.get("ULTRA_RESERVE", 0))
 ULTRA = "nvidia/nemotron-3-ultra-550b-a55b"
 

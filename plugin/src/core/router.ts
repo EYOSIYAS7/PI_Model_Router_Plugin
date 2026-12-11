@@ -28,7 +28,7 @@ import {
 	type SwitchEstimate,
 } from "./estimator.ts";
 
-export const PLUGIN_VERSION = "0.9.0";
+export const PLUGIN_VERSION = "0.10.0";
 
 export interface Usage {
 	input: number;
@@ -172,7 +172,7 @@ export interface SessionFeatures {
 	/** The last test run's result, if any (S1's evidence). */
 	lastTestRun: "pass" | "fail" | null;
 	testsPassedYet: boolean;
-	/** Signal floors in force (s1-failing-tests, s2-same-region). */
+	/** Signal floors in force (s1-failing-tests, s2-same-region, s3-stalled). */
 	signalFloors: string[];
 	currentStep: string;
 	/** The task's cost so far: list-price estimate, USD, the engine's own calls included. */
@@ -529,6 +529,11 @@ export function createRouter(opts: RouterOptions): Router {
 		return null;
 	}
 
+	/** An edit or write to one of the policy's scratch files (a repro script): not a successful edit. */
+	function isScratch(p: Policy, t: ToolOutcome): boolean {
+		return !!t.path && p.rules.scratchFiles.paths.some((g) => pathMatches(t.path!, g, root));
+	}
+
 	/**
 	 * Read one call's tools for signal-floor evidence; raise and lift S1 and S2. Counts successful
 	 * edits too. Returns true if a signal floor was raised (the judge is consulted then).
@@ -539,7 +544,9 @@ export function createRouter(opts: RouterOptions): Router {
 		let raised = false;
 		const touched: { path: string; range: LineRange }[] = []; // lines edited in this call
 		for (const t of tools) {
-			if (EDIT_TOOLS.has(t.tool) && !t.isError) {
+			if (EDIT_TOOLS.has(t.tool) && !t.isError && isScratch(p, t)) {
+				out.push({ type: "scratch_edit", ts: iso(now), afterCall: call, tool: t.tool, path: repoRelative(t.path!, root), rule: p.rules.scratchFiles.id });
+			} else if (EDIT_TOOLS.has(t.tool) && !t.isError) {
 				successfulEdits += 1;
 				// S2 needs line ranges: only the edit tool reports them. A whole-file write has none.
 				if (t.tool === "edit" && t.path && t.patch) {
@@ -1013,11 +1020,19 @@ export function createRouter(opts: RouterOptions): Router {
 					callStart = null;
 				}
 				if (e.served) addCost(e.served.id, e.usage);
-				const edited = e.tools.some((t) => EDIT_TOOLS.has(t.tool) && !t.isError);
+				const edited = e.tools.some((t) => EDIT_TOOLS.has(t.tool) && !t.isError && !isScratch(policy!, t));
 				const floorRecords: TraceRecord[] = [];
 				// Signal floors: the tools in the order they ran, so "an edit in between" is exact.
-				const signalRaised = signals(policy, e.tools, e.now, floorRecords);
+				let signalRaised = signals(policy, e.tools, e.now, floorRecords);
 				callsSinceEdit = edited || successfulEdits === 0 ? 0 : callsSinceEdit + 1;
+				// S3: too many calls in a row without a successful edit; the next one lifts it.
+				const s3 = policy.rules.stalled;
+				if (edited) floorRecords.push(...liftFloor(s3.id, "a successful edit", e.now));
+				else if (callsSinceEdit >= s3.callsWithoutEdit) {
+					const r = raiseFloor(s3.id, "signal", s3.step, `${callsSinceEdit} calls without a successful edit`, e.now);
+					if (r.length) signalRaised = true;
+					floorRecords.push(...r);
+				}
 				lastCallFailedCommand = e.tools.some((t) => COMMAND_TOOLS.has(t.tool) && t.isError);
 				callsOnModel += 1;
 				// Path floors from this call's tools: any read, edit, write or command that touches them.

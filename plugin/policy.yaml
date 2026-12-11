@@ -2,7 +2,7 @@
 # The engine (rules or judge) only advises; this file decides. Read by the router at the start of
 # every Pi session. Every decision record names this version and the id of the rule that fired, so
 # a run can be traced back to the exact policy it used.
-version: "0.9.0"
+version: "0.10.0"
 
 # Models the router may choose from. cache_block_tokens: the provider caches the prompt in blocks
 # of this size (measured 2026-12-08, docs/observations/2026-12-08-model-switch-experiment.md).
@@ -113,6 +113,18 @@ rules:
     step: ultra-on
     edits: 3
     clear_after_calls: 2
+  # s3-stalled: after the first successful edit, this many calls in a row without another one: the
+  # cheap step is not getting anywhere. Lifts at the next successful edit. Added in 0.10.0 after the
+  # anyio-1121 tuning run (Best sat on Lightning for 48 calls without an edit and failed; A passed).
+  - id: s3-stalled
+    step: ultra-on
+    calls_without_edit: 8
+  # scratch-files: writing or editing these files is not a successful edit. They are the agent's own
+  # experiments (a repro script), not the fix: they don't end start-strong, don't count for the
+  # engine, and don't lift s3-stalled. Patterns are relative to the repository root, as for path
+  # floors; an absolute path outside the repository (e.g. /tmp) is matched as it is.
+  - id: scratch-files
+    paths: ["**/repro*", "**/reproduce*", "**/test_repro*", "**/debug_*", "**/scratch*", "**/tmp_*", "/tmp/**"]
   # Cost ceilings per task, at list prices (prices.json), counting every call the task made, the
   # judge's included. The task is never stopped: a ceiling only limits which step it runs on, and
   # floors always win over it. Every breach is recorded for the receipt.

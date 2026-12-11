@@ -262,3 +262,44 @@ test("patch parsing: changed lines without context, and line shifts", () => {
 	assert.deepEqual(shiftRange({ start: 50, end: 50 }, h), { start: 50, end: 50 });
 	assert.deepEqual(shiftRange({ start: 5, end: 6 }, h), { start: 5, end: 6 });
 });
+
+// Policy 0.10.0 (ticket 14, anyio-1121 tuning run): a scratch file is not progress, and a stall
+// brings the strongest step back.
+const write = (path: string): ToolOutcome => ({ tool: "write", isError: false, path });
+
+test("scratch-files: writing a repro script does not end start-strong; the first real edit does", async () => {
+	const out = await run([
+		...start(),
+		call(ULTRA, [write("/testbed/test_repro.py")]),
+		call(ULTRA, [write("/tmp/check.py"), edit("/testbed/reproduce_bug.py")]),
+		call(ULTRA, [edit("/testbed/src/graph.py")]),
+		call(ULTRA),
+	]);
+	const d = decisions(out);
+	assert.equal(step(d[1]), "ultra-on");
+	assert.equal(d[1].rule, "start-strong");
+	assert.equal((d[1].inputs as { successfulEdits: number }).successfulEdits, 0);
+	assert.equal(d[2].rule, "start-strong");
+	assert.notEqual(d[3].rule, "start-strong"); // a real edit: the plan exists
+	assert.equal((d[3].inputs as { successfulEdits: number }).successfulEdits, 1);
+	assert.deepEqual(
+		recs(out, "scratch_edit").map((r) => r.path),
+		["test_repro.py", "/tmp/check.py", "reproduce_bug.py"],
+	);
+	assert.ok(recs(out, "scratch_edit").every((r) => r.rule === "scratch-files"));
+});
+
+test("s3-stalled: 8 calls in a row without a real edit → Ultra·on; the next real edit lifts it", async () => {
+	const idle = Array.from({ length: 8 }, () => call(LIGHTNING, [write("/testbed/test_repro.py")]));
+	const out = await run([...start(), call(ULTRA, [edit("/testbed/src/graph.py")]), ...idle, call(ULTRA, [edit("/testbed/src/graph.py", 90)]), call(ULTRA)]);
+	const d = decisions(out);
+	assert.notEqual(d[1].rule, "start-strong");
+	assert.notEqual(d[8].rule, "s3-stalled"); // 7 calls without an edit: not yet
+	assert.equal(step(d[8]).startsWith("lightning"), true);
+	assert.equal(step(d[9]), "ultra-on");
+	assert.equal(d[9].rule, "s3-stalled");
+	assert.equal(d[9].point, "step_up_signal");
+	assert.deepEqual(recs(out, "floor").map((r) => [r.id, r.afterCall]), [["s3-stalled", 9]]);
+	assert.deepEqual(recs(out, "floor_lifted").map((r) => [r.id, r.afterCall]), [["s3-stalled", 10]]);
+	assert.notEqual(d[10].rule, "s3-stalled");
+});

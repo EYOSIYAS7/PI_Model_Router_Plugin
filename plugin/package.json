@@ -5,6 +5,14 @@
   "type": "module",
   "description": "Pi 1.8.0 extension: routes each LLM call between Nemotron Ultra and Lightning under a versioned policy",
   "main": "index.ts",
+  "keywords": [
+    "pi-package"
+  ],
+  "pi": {
+    "extensions": [
+      "./index.ts"
+    ]
+  },
   "scripts": {
     "test": "node --test test/*.test.ts"
   },

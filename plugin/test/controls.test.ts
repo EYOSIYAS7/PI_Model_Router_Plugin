@@ -36,7 +36,7 @@ test("/route explains the last five decisions: step, model, thinking, rule, advi
 	]);
 	assert.equal(decisions(out).length, 6);
 	const text = out.at(-1)!.text!;
-	assert.match(text, /^Routing is on\. Policy 0\.9\.0, rules engine, pinned step Ultra·on\./);
+	assert.match(text, /^Routing is on\. Policy 0\.10\.0, rules engine, pinned step Ultra·on\./);
 	assert.match(text, /6 calls so far; estimated cost \$\d\.\d{4} \(list prices\)/);
 	// The decision for call 7 is shown apart; then d6 back to d2, and d1 is past the five.
 	assert.match(text, /d7 \(for the next call, 7\): Lightning·off/);

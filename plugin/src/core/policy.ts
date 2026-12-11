@@ -44,6 +44,8 @@ export interface Policy {
 		payback: { id: "payback"; withinCalls: number };
 		failingTests: { id: "s1-failing-tests"; step: Step; testCommands: string[] };
 		sameRegion: { id: "s2-same-region"; step: Step; edits: number; clearAfterCalls: number };
+		stalled: { id: "s3-stalled"; step: Step; callsWithoutEdit: number };
+		scratchFiles: { id: "scratch-files"; paths: string[] };
 		softCeiling: { id: "soft-ceiling"; usd: number };
 		hardCeiling: { id: "hard-ceiling"; usd: number; timesSoft: number };
 		latencyTarget: { id: "latency-target"; secondsPerCall: number; windowCalls: number };
@@ -83,6 +85,8 @@ const RULE_KEYS: Record<string, string[]> = {
 	payback: ["id", "within_calls"],
 	"s1-failing-tests": ["id", "step", "test_commands"],
 	"s2-same-region": ["id", "step", "edits", "clear_after_calls"],
+	"s3-stalled": ["id", "step", "calls_without_edit"],
+	"scratch-files": ["id", "paths"],
 	"soft-ceiling": ["id", "usd"],
 	"hard-ceiling": ["id", "times_soft"],
 	"latency-target": ["id", "seconds_per_call", "window_calls"],
@@ -209,6 +213,11 @@ export function loadPolicy(text: string): Policy {
 	}
 	const regionEdits = wholeNumber(seen["s2-same-region"].edits, `rule "s2-same-region": edits`, 2);
 	const clearAfter = wholeNumber(seen["s2-same-region"].clear_after_calls, `rule "s2-same-region": clear_after_calls`, 1);
+	const stalledCalls = wholeNumber(seen["s3-stalled"].calls_without_edit, `rule "s3-stalled": calls_without_edit`, 1);
+	const scratch = seen["scratch-files"].paths;
+	if (!Array.isArray(scratch) || !scratch.every((x) => typeof x === "string" && x.trim() !== "")) {
+		throw new PolicyError(`rule "scratch-files": paths must be a list of patterns (use [] for none)`);
+	}
 	const softUsd = positive(seen["soft-ceiling"].usd, `rule "soft-ceiling": usd`);
 	const timesSoft = positive(seen["hard-ceiling"].times_soft, `rule "hard-ceiling": times_soft`);
 	if (timesSoft < 1) throw new PolicyError(`rule "hard-ceiling": times_soft must be 1 or more`);
@@ -246,6 +255,8 @@ export function loadPolicy(text: string): Policy {
 			payback: { id: "payback", withinCalls: horizon },
 			failingTests: { id: "s1-failing-tests", step: signalStep("s1-failing-tests"), testCommands: tests as string[] },
 			sameRegion: { id: "s2-same-region", step: signalStep("s2-same-region"), edits: regionEdits, clearAfterCalls: clearAfter },
+			stalled: { id: "s3-stalled", step: signalStep("s3-stalled"), callsWithoutEdit: stalledCalls },
+			scratchFiles: { id: "scratch-files", paths: scratch as string[] },
 			softCeiling: { id: "soft-ceiling", usd: softUsd },
 			hardCeiling: { id: "hard-ceiling", usd: softUsd * timesSoft, timesSoft },
 			latencyTarget: { id: "latency-target", secondsPerCall: latencyS, windowCalls: latencyWindow },
