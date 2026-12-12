@@ -1,8 +1,10 @@
 """Quota guard for the NVIDIA trial credit (amount not stated by NVIDIA, so we cap call counts).
 
     python3 harness/quota.py record <job-dir>     add a finished job's calls to the ledger
-    python3 harness/quota.py check <max-turns>    exit 1 if a task of up to <max-turns> calls could
-                                                  push us past a budget; print what is left
+    python3 harness/quota.py check <max-turns> [<config>]
+                                                  exit 1 if a task of up to <max-turns> calls could
+                                                  push us past a budget; print what is left. With
+                                                  config B (Lightning only) the Gemini check is skipped
     python3 harness/quota.py status               print the ledger totals
 
 Ledger: $JOBS_DIR/quota-ledger.jsonl (outside the repo). Calls are counted from Pi's own session
@@ -14,13 +16,23 @@ files, one assistant message = one LLM call. Budgets (whole week, all configurat
                                         per-minute rate limit; both budgets are our own guesses
     ULTRA_RESERVE       (default 0)     Ultra calls kept back, e.g. for the held-out runs: set it
                                         while tuning so tuning can't eat into them
+
+Gemini (added 2026-12-12, when Flash-Lite became configuration A): Google's free tier limits requests
+per day **per model**, and the day resets at 08:00 UTC (11:00 EAT). Calls are counted per model since
+the last reset, from the same ledger:
+    GEMINI_DAILY_LIMIT  (default 500)   requests a day for each Gemini model (3.5 and 3.1 Flash-Lite)
+    GEMINI_RESERVE      (default 0)     3.5 Flash-Lite calls kept back for the held-out A runs: set it
+                                        while tuning (e.g. 320) so tuning can't eat into them
+The check assumes the worst: every one of the task's <max-turns> calls goes to 3.5 Flash-Lite (A is
+pinned to it; Best may sit on it for a whole task under a floor). Failed attempts that Google still
+counts are not in Pi's session files, so keep a margin.
 """
 
 import json
 import os
 import sys
 from collections import Counter
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 JOBS_DIR = Path(os.environ.get("JOBS_DIR", Path.home() / "Documents/week1/harbor-jobs"))
@@ -29,6 +41,48 @@ NVIDIA_BUDGET = int(os.environ.get("NVIDIA_CALL_BUDGET", 1500))
 ULTRA_BUDGET = int(os.environ.get("ULTRA_CALL_BUDGET", 800))
 ULTRA_RESERVE = int(os.environ.get("ULTRA_RESERVE", 0))
 ULTRA = "nvidia/nemotron-3-ultra-550b-a55b"
+GEMINI_DAILY_LIMIT = int(os.environ.get("GEMINI_DAILY_LIMIT", 500))
+GEMINI_RESERVE = int(os.environ.get("GEMINI_RESERVE", 0))
+GEMINI_A = "gemini-3.5-flash-lite"  # configuration A's model: the one the guard protects
+GEMINI_RESET_HOUR_UTC = 8  # 11:00 EAT
+
+
+def gemini_day_start(now: datetime) -> datetime:
+    """The last daily reset of Google's free-tier counters at or before `now` (UTC)."""
+    reset = now.astimezone(timezone.utc).replace(hour=GEMINI_RESET_HOUR_UTC, minute=0, second=0, microsecond=0)
+    return reset if reset <= now else reset - timedelta(days=1)
+
+
+def gemini_name(model: str) -> str | None:
+    """'google/gemini-3.5-flash-lite' and 'gemini-3.5-flash-lite' are the same model; others: None."""
+    name = model.split("/")[-1]
+    return name if name.startswith("gemini") else None
+
+
+def gemini_today(lines: list[str], now: datetime) -> Counter:
+    """Gemini calls per model in ledger entries written since the last daily reset."""
+    start = gemini_day_start(now)
+    out: Counter = Counter()
+    for line in lines:
+        e = json.loads(line)
+        if datetime.fromisoformat(e["ts"]) < start:
+            continue
+        for model, n in e["calls"].items():
+            g = gemini_name(model)
+            if g:
+                out[g] += n
+    return out
+
+
+def gemini_check(today: Counter, worst: int) -> str | None:
+    """Why a task of up to `worst` calls must not start, or None if it fits."""
+    left = GEMINI_DAILY_LIMIT - GEMINI_RESERVE - today.get(GEMINI_A, 0)
+    if worst > left:
+        return (
+            f"quota: STOP. A task may use up to {worst} {GEMINI_A} calls; left today: {left} "
+            f"(limit {GEMINI_DAILY_LIMIT}, reserve {GEMINI_RESERVE}, used {today.get(GEMINI_A, 0)})."
+        )
+    return None
 
 
 def calls_in_job(job: Path) -> Counter:
@@ -82,13 +136,22 @@ def main() -> int:
     left_nvidia = NVIDIA_BUDGET - nvidia
     left_ultra = ULTRA_BUDGET - ULTRA_RESERVE - ultra
     print(f"quota: NVIDIA {nvidia}/{NVIDIA_BUDGET} calls, Ultra {ultra}/{ULTRA_BUDGET} (reserve {ULTRA_RESERVE})")
+    lines = LEDGER.read_text().splitlines() if LEDGER.exists() else []
+    today = gemini_today(lines, datetime.now(timezone.utc))
+    used = ", ".join(f"{m} {n}/{GEMINI_DAILY_LIMIT}" for m, n in sorted(today.items())) or "none"
+    print(f"quota: Gemini today (since {gemini_day_start(datetime.now(timezone.utc)):%Y-%m-%d %H:%M} UTC): {used} (reserve {GEMINI_RESERVE})")
     if cmd == "check":
         worst = int(sys.argv[2])  # a task can use at most max_turns calls
+        config = sys.argv[3] if len(sys.argv) > 3 else None
         if worst > left_nvidia or worst > left_ultra:
             print(
                 f"quota: STOP. A task may use up to {worst} calls; left: NVIDIA {left_nvidia}, Ultra {left_ultra}.",
                 file=sys.stderr,
             )
+            return 1
+        stop = None if config == "B" else gemini_check(today, worst)  # B is Lightning only
+        if stop:
+            print(stop, file=sys.stderr)
             return 1
     return 0
 

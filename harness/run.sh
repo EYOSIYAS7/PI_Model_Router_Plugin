@@ -50,8 +50,8 @@ for task in "$@"; do
     echo "skip $job (done)"; continue
   fi
   if [ -d "$JOBS_DIR/$job" ]; then mv "$JOBS_DIR/$job" "$JOBS_DIR/$job.failed-$(date +%s)"; fi
-  # Quota guard: don't start a task that could take us past the NVIDIA budget (harness/quota.py).
-  python3 harness/quota.py check "$MAX_TURNS" || { echo "stopping before $job: quota guard" >&2; exit 3; }
+  # Quota guard: don't start a task that could take us past the NVIDIA budget or today's Gemini allowance (harness/quota.py).
+  python3 harness/quota.py check "$MAX_TURNS" "$config" || { echo "stopping before $job: quota guard" >&2; exit 3; }
   echo "run  $job"
   # Harbor names dataset tasks "swe-rebench/<id>"; accept the id with or without that prefix.
   harbor run -d "$DATASET" -i "${DATASET%%/*}/${task#*/}" -a "$agent" \
