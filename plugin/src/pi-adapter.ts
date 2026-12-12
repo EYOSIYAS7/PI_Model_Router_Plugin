@@ -156,6 +156,7 @@ export default function routerExtension(pi: any): void {
 		forceFallbackAfterCall: Number.isInteger(forced) && forced > 0 ? forced : undefined,
 		subtask: seed,
 	});
+	let startProvider: string | null = null; // the provider Pi started the session on (Harbor: harbor-endpoint)
 	let respondedAt: number | undefined; // when the last assistant message ended
 	let compactReason: string | null = null;
 	let ended = false; // the receipt for the current run is written
@@ -185,19 +186,29 @@ export default function routerExtension(pi: any): void {
 				pi.setThinkingLevel(c.on ? THINKING_ON : "off");
 				continue;
 			}
-			// Look the model up under the provider of the model running now first. Under Harbor that is
-			// "harbor-endpoint" (our models.json, with the thinking switch and prices); Pi's built-in
-			// "nvidia" provider has the same ids but no key in the container, so setModel refuses it.
-			const current = ctx.model?.provider;
-			const model =
-				(current ? ctx.modelRegistry.find(current, c.id) : undefined) ??
-				ctx.modelRegistry.find(c.provider, c.id) ??
-				ctx.modelRegistry.getAll().find((m: any) => m.id === c.id);
-			const ok = model ? await pi.setModel(model) : false;
+			// Every registry entry with this id, tried in turn until Pi accepts one: first under the provider
+			// running now, then under the provider the session started on (Harbor: "harbor-endpoint", our
+			// models.json with the thinking switch and prices), then the policy's provider, then any other.
+			// Pi's built-in "nvidia" provider has the same ids but no key in the container, so setModel
+			// refuses it; after a step up to Gemini the current provider is "google", which has no
+			// Lightning, so the start provider is what brings the session back (0.11.0 tuning, isort-2491).
+			startProvider ??= ctx.model?.provider ?? null;
+			const order = [ctx.model?.provider, startProvider, c.provider].filter((x): x is string => typeof x === "string");
+			const all: any[] = ctx.modelRegistry.getAll().filter((m: any) => m.id === c.id);
+			const candidates = [...order.map((pr) => all.find((m) => m.provider === pr)), ...all].filter(
+				(m, i, xs) => m && xs.indexOf(m) === i,
+			);
+			let ok = false;
+			const tried: string[] = [];
+			for (const model of candidates) {
+				tried.push(model.provider);
+				if (await pi.setModel(model)) {
+					ok = true;
+					break;
+				}
+			}
 			if (!ok) {
-				write([
-					{ type: "error", ts: new Date().toISOString(), what: "set_model failed", model: c.id, provider: model?.provider ?? null },
-				]);
+				write([{ type: "error", ts: new Date().toISOString(), what: "set_model failed", model: c.id, providersTried: tried }]);
 			}
 		}
 	}
@@ -329,6 +340,7 @@ export default function routerExtension(pi: any): void {
 	});
 
 	pi.on("session_start", async (_e: any, ctx: any) => {
+		startProvider ??= ctx?.model?.provider ?? null;
 		await step({ type: "session_start", now: Date.now() }, ctx);
 	});
 
