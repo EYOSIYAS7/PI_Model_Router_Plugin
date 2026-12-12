@@ -9,7 +9,7 @@ import { promisify } from "node:util";
 import { createRouter, type CoreEvent, type StepResult } from "../src/core/router.ts";
 import { backoffMs, memoryBudget, WINDOW_MS } from "../src/core/rate-budget.ts";
 import { fileBudget, STALE_LOCK_MS } from "../src/rate-file.ts";
-import { POLICY, PIN, PRICES, ULTRA, START, noSleep, decisions } from "./helpers.ts";
+import { POLICY, START_TOP_POLICY, PIN, PRICES, ULTRA, START, noSleep, decisions } from "./helpers.ts";
 
 const run = promisify(execFile);
 const DRAW = new URL("./fixtures/draw.ts", import.meta.url).pathname;
@@ -61,10 +61,11 @@ test("back-off after a 429: Retry-After if given, else 10, 20, 40, then 60 s", (
 const all = (out: StepResult[]) => out.flatMap((s) => s.records);
 
 test("a 429 leads to a shared back-off and a retry, recorded in the trace; the retry keeps the decision", async () => {
+	// On the top model (START_TOP_POLICY: Flash-Lite from call 1), whose refusals are retried on it.
 	const budget = memoryBudget();
-	const r = createRouter({ policyText: POLICY, fallbackPinned: PIN, sleep: noSleep, prices: PRICES, budget });
+	const r = createRouter({ policyText: START_TOP_POLICY, fallbackPinned: PIN, sleep: noSleep, prices: PRICES, budgetFor: () => budget });
 	const usage = { input: 1000, output: 50, cacheRead: 0, cacheWrite: 0 };
-	const served = { provider: "nvidia", id: ULTRA };
+	const served = { provider: "google", id: ULTRA };
 	const events: CoreEvent[] = [
 		...START,
 		{ type: "before_request", now: 1_000 },
@@ -86,7 +87,7 @@ test("a 429 leads to a shared back-off and a retry, recorded in the trace; the r
 		{ type: "call_failed", ts: new Date(1_600).toISOString(), call: 1, decision: "d1", served: ULTRA, error: "429 Too Many Requests" },
 	]);
 	// The retry waits until the back-off ends (1.5 s + 10 s), and says why.
-	assert.deepEqual(out[5].commands, [{ type: "wait", ms: 11_500 - 3_600 }]);
+	assert.deepEqual(out[5].commands.filter((c) => c.type !== "sign_tool_calls"), [{ type: "wait", ms: 11_500 - 3_600 }]);
 	assert.equal(out[5].records[0].backoffUntil, new Date(11_500).toISOString());
 	// One call, one decision: the failed attempt is not a call, and the task goes on.
 	const d = decisions(out);

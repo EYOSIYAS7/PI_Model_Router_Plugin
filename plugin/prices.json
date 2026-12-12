@@ -1,5 +1,5 @@
 {
-  "note": "List prices in USD per million tokens, NVIDIA models from pricing/openrouter-2026-12-08.json (OpenRouter's published prices), the Gemini fallback from pricing/gemini-2026-12-08.json (Google's paid-tier list price). The NVIDIA free trial publishes no price and charges $0; every cost the router computes is a list-price estimate.",
+  "note": "List prices in USD per million tokens. NVIDIA models from pricing/openrouter-2026-12-08.json (OpenRouter's published prices); the Gemini models (3.5 Flash-Lite on the ladder, 3.1 Flash-Lite the fallback) from pricing/gemini-2026-12-08.json (Google's paid-tier list price). The NVIDIA free trial publishes no price and Gemini's free tier charges $0; every cost the router computes is a list-price estimate.",
   "models": {
     "nvidia/nemotron-3.5-lightning-30b-a3b": {
       "input": 0.06,
@@ -21,6 +21,14 @@
       "input": 0.3,
       "output": 2.5,
       "cacheRead": 0.03,
+      "writePremium": 1.0,
+      "source": "https://aistudio.google.com/docs/pricing (pricing/gemini-2026-12-08.json, Standard paid tier)",
+      "date": "2026-12-08"
+    },
+    "gemini-3.1-flash-lite": {
+      "input": 0.25,
+      "output": 1.5,
+      "cacheRead": 0.025,
       "writePremium": 1.0,
       "source": "https://aistudio.google.com/docs/pricing (pricing/gemini-2026-12-08.json, Standard paid tier)",
       "date": "2026-12-08"

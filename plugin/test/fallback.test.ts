@@ -16,16 +16,19 @@ async function draw(file: string, count: number, tokens: number, tpm: number): P
 	const { stdout } = await promisify(execFile)(process.execPath, [DRAW, file, String(count), String(T0), "30", String(tokens), String(tpm)]);
 	return JSON.parse(stdout);
 }
-import { POLICY, PIN, PRICES, ULTRA, LIGHTNING, noSleep, decisions } from "./helpers.ts";
+import { POLICY, START_TOP_POLICY, PIN, PRICES, ULTRA, LIGHTNING, noSleep, decisions } from "./helpers.ts";
 
-const GEMINI = "gemini-3.5-flash-lite";
+// ULTRA (helpers) is the top model, Gemini 3.5 Flash-Lite; GEMINI is the fallback, 3.1 Flash-Lite.
+const GEMINI = "gemini-3.1-flash-lite";
+const google = (id: string) => id === GEMINI || id === ULTRA;
 const usage = { input: 1000, output: 50, cacheRead: 0, cacheWrite: 0 };
 const all = (out: StepResult[]) => out.flatMap((s) => s.records);
 const commands = (out: StepResult[]): Command[] => out.flatMap((s) => s.commands);
 const fallbacks = (out: StepResult[]) => all(out).filter((r) => r.type === "fallback");
 
 function router(extra: Partial<Parameters<typeof createRouter>[0]> = {}): Router {
-	return createRouter({ policyText: POLICY, fallbackPinned: PIN, sleep: noSleep, prices: PRICES, ...extra });
+	// Tasks start on the top step here (START_TOP_POLICY): the chain, not where a task starts.
+	return createRouter({ policyText: START_TOP_POLICY, fallbackPinned: PIN, sleep: noSleep, prices: PRICES, ...extra });
 }
 
 async function feed(r: Router, events: CoreEvent[]): Promise<StepResult[]> {
@@ -37,26 +40,26 @@ async function feed(r: Router, events: CoreEvent[]): Promise<StepResult[]> {
 const ok = (now: number, served: string, tools: { tool: string; isError: boolean; path?: string }[] = []): CoreEvent[] => [
 	{ type: "before_request", now: now - 500, sent: { model: served, thinking: null } },
 	{ type: "provider_response", now: now - 100, status: 200 },
-	{ type: "turn_end", now, respondedAt: now, served: { provider: served === GEMINI ? "google" : "nvidia", id: served }, usage, stopReason: "toolUse", tools },
+	{ type: "turn_end", now, respondedAt: now, served: { provider: google(served) ? "google" : "nvidia", id: served }, usage, stopReason: "toolUse", tools },
 ];
 
 /** One refused attempt: the request, a 429, and Pi's failed turn_end. */
 const refusedAttempt = (now: number, served: string): CoreEvent[] => [
 	{ type: "before_request", now: now - 500, sent: { model: served, thinking: null } },
 	{ type: "provider_response", now: now - 100, status: 429, retryAfterMs: null },
-	{ type: "turn_end", now, served: { provider: "nvidia", id: served }, usage: null, stopReason: "error", errorMessage: "429 Too Many Requests", tools: [] },
+	{ type: "turn_end", now, served: { provider: google(served) ? "google" : "nvidia", id: served }, usage: null, stopReason: "error", errorMessage: "429 Too Many Requests", tools: [] },
 ];
 
-test("Ultra refused under an Ultra floor: retried on NVIDIA for two minutes, then Gemini; never Lightning", async () => {
+test("Flash-Lite refused under a Flash·on floor: retried on it for two minutes, then the fallback (3.1); never Lightning", async () => {
 	const r = router();
 	const start = await feed(r, [
 		{ type: "session_start", now: 0 },
 		{ type: "task_start", now: 0, taskText: "Fix the rounding in payments/refund.py." },
 	]);
 	assert.ok(all(start).some((x) => x.type === "floor" && x.id === "floor-payments"));
-	// Under two minutes of refusals: Pi retries NVIDIA, the router commands nothing.
+	// Under two minutes of refusals: Pi retries Flash-Lite, the router commands nothing.
 	const early = await feed(r, [...refusedAttempt(1_000, ULTRA), ...refusedAttempt(30_000, ULTRA), ...refusedAttempt(119_000, ULTRA)]);
-	assert.deepEqual(commands(early).filter((c) => c.type !== "wait"), []);
+	assert.deepEqual(commands(early).filter((c) => c.type !== "wait" && c.type !== "sign_tool_calls"), []);
 	assert.deepEqual(fallbacks(early), []);
 	assert.equal(all(early).filter((x) => x.type === "call_failed").length, 3);
 	// Past two minutes (from the first refusal at 0.9 s): Gemini, model only, thinking untouched.
@@ -64,11 +67,11 @@ test("Ultra refused under an Ultra floor: retried on NVIDIA for two minutes, the
 	assert.deepEqual(late[2].commands, [{ type: "set_model", provider: "google", id: GEMINI }]);
 	const [fb] = fallbacks(late);
 	assert.equal(fb.action, "fallback");
-	assert.deepEqual(fb.from, { step: "ultra-on", model: ULTRA });
-	assert.deepEqual(fb.to, { step: "fallback", model: GEMINI, countsAs: "ultra-on" });
+	assert.deepEqual(fb.from, { step: "flash-on", model: ULTRA });
+	assert.deepEqual(fb.to, { step: "fallback", model: GEMINI, countsAs: "flash-on" });
 	assert.equal(fb.attempts, 4);
 	assert.equal(fb.refusedForMs, 121_000 - 900);
-	assert.match(String(fb.reason), /NVIDIA refused for 120 s \(4 attempts\)/);
+	assert.match(String(fb.reason), /gemini-3\.5-flash-lite refused for 120 s \(4 attempts\)/);
 	// The retry goes to Gemini, signed; the task goes on there for every later call.
 	const rest = await feed(r, [...ok(125_000, GEMINI, [{ tool: "edit", isError: false, path: "payments/refund.py" }]), ...ok(130_000, GEMINI), ...ok(135_000, GEMINI)]);
 	assert.ok(rest[0].commands.some((c) => c.type === "sign_tool_calls" && c.signature === PLACEHOLDER_SIGNATURE));
@@ -78,7 +81,7 @@ test("Ultra refused under an Ultra floor: retried on NVIDIA for two minutes, the
 		["fallback", "fallback", GEMINI],
 		["fallback", "fallback", GEMINI],
 	]);
-	assert.deepEqual((d[0].fallback as any).from, "ultra-on");
+	assert.deepEqual((d[0].fallback as any).from, "flash-on");
 	assert.equal((d[0].fallback as any).rule, "floor-payments");
 	// Never Lightning, and never a thinking change on Gemini.
 	const every = commands([...start, ...early, ...late, ...rest]);
@@ -86,7 +89,7 @@ test("Ultra refused under an Ultra floor: retried on NVIDIA for two minutes, the
 	assert.ok(!commands([...late, ...rest]).some((c) => c.type === "set_thinking"));
 });
 
-/** Ultra·on until the first edit, then (rules engine) Lightning·off once min-dwell allows. */
+/** Flash·on until the first edit, then (rules engine) Lightning·off once min-dwell allows. */
 const toLightning: CoreEvent[] = [
 	{ type: "session_start", now: 0 },
 	{ type: "task_start", now: 0, taskText: "Fix the bound in is_regular_expander." },
@@ -95,7 +98,7 @@ const toLightning: CoreEvent[] = [
 	...ok(3_000, ULTRA, [{ tool: "edit", isError: false, path: "src/graph.py" }]),
 ];
 
-test("Lightning refused with no floor: the next attempt goes to Ultra, same thinking", async () => {
+test("Lightning refused with no floor: the next attempt goes to the top model (Flash-Lite), same thinking", async () => {
 	const r = router();
 	const before = await feed(r, toLightning);
 	assert.deepEqual(before.at(-1)!.commands, [
@@ -104,24 +107,24 @@ test("Lightning refused with no floor: the next attempt goes to Ultra, same thin
 	]);
 	const out = await feed(r, refusedAttempt(5_000, LIGHTNING));
 	assert.deepEqual(out[2].commands, [
-		{ type: "set_model", provider: "nvidia", id: ULTRA },
+		{ type: "set_model", provider: "google", id: ULTRA },
 		{ type: "set_thinking", on: false },
 	]);
 	const [fb] = fallbacks(out);
 	assert.equal(fb.action, "switch");
-	assert.deepEqual(fb.to, { step: "ultra-off", model: ULTRA });
-	// The retry is served by Ultra: the decision record says why.
+	assert.deepEqual(fb.to, { step: "flash-off", model: ULTRA });
+	// The retry is served by Flash-Lite: the decision record says why.
 	const after = await feed(r, ok(8_000, ULTRA));
 	const [d] = decisions(after);
 	assert.equal(d.rule, "fallback");
-	assert.equal((d.decision as any).step, "ultra-off");
+	assert.equal((d.decision as any).step, "flash-off");
 	assert.equal(d.applied, true);
-	assert.deepEqual(d.fallback, { from: "lightning-off", rule: "follow-advice", reason: "Lightning·off refused: the next attempt goes to Ultra·off" });
+	assert.deepEqual(d.fallback, { from: "lightning-off", rule: "follow-advice", reason: "Lightning·off refused: the next attempt goes to Flash·off" });
 });
 
-test("Lightning refused with a band that excludes Ultra (hard ceiling): wait, no switch, one record", async () => {
+test("Lightning refused with a band that excludes the top model (hard ceiling): wait, no switch, one record", async () => {
 	// A ceiling so low that the first call passes the hard ceiling: every call goes to Lightning·off.
-	const policyText = POLICY.replace("usd: 0.40", "usd: 0.0001");
+	const policyText = START_TOP_POLICY.replace("usd: 0.40", "usd: 0.0001");
 	const r = router({ policyText });
 	const before = await feed(r, [
 		{ type: "session_start", now: 0 },
@@ -130,7 +133,7 @@ test("Lightning refused with a band that excludes Ultra (hard ceiling): wait, no
 	]);
 	assert.ok(before.at(-1)!.commands.some((c) => c.type === "set_model" && c.id === LIGHTNING));
 	const out = await feed(r, [...refusedAttempt(3_000, LIGHTNING), ...refusedAttempt(60_000, LIGHTNING), ...refusedAttempt(200_000, LIGHTNING)]);
-	// Waits on Lightning, even past two minutes: Gemini costs more than Ultra, so it is outside the band too.
+	// Waits on Lightning, even past two minutes: the fallback is outside the band too.
 	assert.deepEqual(commands(out).filter((c) => c.type !== "wait"), []);
 	const fb = fallbacks(out);
 	assert.equal(fb.length, 1);
@@ -139,41 +142,46 @@ test("Lightning refused with a band that excludes Ultra (hard ceiling): wait, no
 	assert.match(String(fb[0].reason), /outside the band \(hard ceiling\)/);
 });
 
-test("the placeholder signature is asked for only on requests to Gemini after the core issued the fallback", async () => {
+test("with routing on, every request to a Google model asks for the placeholder signature; NVIDIA requests and routing off never do", async () => {
 	const r = router({ forceFallbackAfterCall: 2 });
 	const out = await feed(r, [...toLightning.slice(0, 2), ...ok(1_000, ULTRA)]);
-	// Before any fallback: never, whatever the request carries.
-	const pre = await feed(r, [
-		{ type: "before_request", now: 1_500, sent: { model: GEMINI, thinking: null } },
-		{ type: "before_request", now: 1_600, sent: { model: ULTRA, thinking: true } },
-	]);
-	assert.ok(!commands([...out, ...pre]).some((c) => c.type === "sign_tool_calls"));
-	// The forced switch after call 2: Gemini, model only; the decision made for call 3 is replaced.
+	// Flash-Lite (the top step) and the fallback model are Google: signed. Lightning is not.
+	const toFlash = await r.handle({ type: "before_request", now: 1_500, sent: { model: ULTRA, thinking: null } });
+	assert.deepEqual(toFlash.commands.at(-1), { type: "sign_tool_calls", signature: PLACEHOLDER_SIGNATURE });
+	const toLight = await r.handle({ type: "before_request", now: 1_600, sent: { model: LIGHTNING, thinking: true } });
+	assert.ok(!toLight.commands.some((c) => c.type === "sign_tool_calls"));
+	// Gemini's payload names no model: Pi's current model (target) decides.
+	const byTarget = await r.handle({ type: "before_request", now: 1_700, sent: { model: null, thinking: null }, target: ULTRA });
+	assert.ok(byTarget.commands.some((c) => c.type === "sign_tool_calls"));
+	assert.ok(commands(out).some((c) => c.type === "sign_tool_calls")); // call 1 went to Flash-Lite
+	// The forced switch after call 2: the fallback model, model only; the decision made for call 3 is replaced.
 	const forced = await feed(r, [
 		{ type: "provider_response", now: 1_900, status: 200 },
-		{ type: "turn_end", now: 2_000, respondedAt: 2_000, served: { provider: "nvidia", id: ULTRA }, usage, stopReason: "toolUse", tools: [] },
+		{ type: "turn_end", now: 2_000, respondedAt: 2_000, served: { provider: "google", id: ULTRA }, usage, stopReason: "toolUse", tools: [] },
 	]);
 	assert.deepEqual(forced[1].commands, [{ type: "set_model", provider: "google", id: GEMINI }]);
 	const [fb] = fallbacks(forced);
 	assert.equal(fb.action, "fallback");
 	assert.match(String(fb.reason), /forced/);
-	// Now a request to Gemini is signed; one still built for NVIDIA (if Pi had not switched) is not.
 	const toGemini = await r.handle({ type: "before_request", now: 2_500, sent: { model: GEMINI, thinking: null } });
 	assert.deepEqual(toGemini.commands.at(-1), { type: "sign_tool_calls", signature: PLACEHOLDER_SIGNATURE });
-	const toNvidia = await r.handle({ type: "before_request", now: 2_600, sent: { model: ULTRA, thinking: true } });
-	assert.ok(!toNvidia.commands.some((c) => c.type === "sign_tool_calls"));
-	// A new task tries NVIDIA again (the fallback lasts for the rest of a task).
+	// A new task starts on the ladder again (the fallback lasts for the rest of a task).
 	await feed(r, ok(3_000, GEMINI));
 	const next = await r.handle({ type: "task_start", now: 4_000, taskText: "Another task." });
-	assert.ok(next.commands.some((c) => c.type === "set_model" && c.provider === "nvidia"));
-	const after = await r.handle({ type: "before_request", now: 4_100, sent: { model: GEMINI, thinking: null } });
-	assert.ok(!after.commands.some((c) => c.type === "sign_tool_calls"));
+	assert.ok(next.commands.some((c) => c.type === "set_model" && c.id === ULTRA));
+
+	// Routing off (configuration A on Gemini): requests stay as Pi made them.
+	const off = router({ routing: false });
+	await feed(off, [toLightning[0], toLightning[1]]);
+	const plain = await off.handle({ type: "before_request", now: 0, sent: { model: null, thinking: null }, target: ULTRA });
+	assert.ok(!plain.commands.some((c) => c.type === "sign_tool_calls"));
 });
 
-test("Gemini requests draw from their own budget; a Gemini 429 holds only Gemini", async () => {
+test("fallback requests draw from their own budget; a 429 there holds only that budget", async () => {
 	const nvidia = memoryBudget();
 	const google = memoryBudget();
-	const r = router({ forceFallbackAfterCall: 1, budget: nvidia, fallbackBudget: google });
+	const flash = memoryBudget();
+	const r = router({ forceFallbackAfterCall: 1, budget: nvidia, fallbackBudget: google, budgetFor: (name) => (name === "flash" ? flash : memoryBudget()) });
 	await feed(r, [toLightning[0], toLightning[1], ...ok(1_000, ULTRA)]);
 	const waits: number[] = [];
 	for (let i = 0; i < 13; i++) {
@@ -181,13 +189,17 @@ test("Gemini requests draw from their own budget; a Gemini 429 holds only Gemini
 		const w = s.commands.find((c) => c.type === "wait");
 		waits.push(w && w.type === "wait" ? w.ms : 0);
 	}
-	// 12 a minute (the policy's fallback rpm): the 13th waits for the window; NVIDIA's budget is untouched.
+	// 12 a minute (the policy's fallback rpm): the 13th waits for the window. NVIDIA's budget is
+	// untouched, and Flash-Lite's holds only call 1.
 	assert.deepEqual(waits.slice(0, 12), Array(12).fill(0));
 	assert.ok(waits[12] > 0);
-	assert.equal((await nvidia.reserve(10_000, 30)).inWindow, 1);
+	assert.equal((await nvidia.reserve(10_000, 30)).inWindow, 0);
+	assert.equal((await flash.reserve(10_000, 30)).inWindow, 1);
 	const limited = await r.handle({ type: "provider_response", now: 11_000, status: 429, retryAfterMs: 5_000 });
 	assert.equal(limited.records[0].provider, "google");
+	assert.equal(limited.records[0].budget, "fallback");
 	assert.equal((await nvidia.reserve(11_500, 30)).waitMs, 0);
+	assert.equal((await flash.reserve(11_500, 30)).waitMs, 0);
 	assert.ok((await google.reserve(11_500, 100)).waitMs >= 4_500);
 });
 
@@ -209,9 +221,9 @@ test("a server error counts as a refusal too, and each fallback writes one recor
 
 test("the policy loader refuses a fallback model that is on the ladder, or a fallback without a model", () => {
 	assert.equal(loadPolicy(POLICY).rules.fallback.modelId, GEMINI);
-	assert.throws(() => loadPolicy(POLICY.replace("model: gemini-3.5-flash-lite", `model: ${ULTRA}`)), PolicyError);
-	assert.throws(() => loadPolicy(POLICY.replace("    model: gemini-3.5-flash-lite\n", "")), PolicyError);
-	assert.throws(() => loadPolicy(POLICY.replace("counts_as: ultra-on", "counts_as: ultra-max")), PolicyError);
+	assert.throws(() => loadPolicy(POLICY.replace("model: gemini-3.1-flash-lite", `model: ${ULTRA}`)), PolicyError);
+	assert.throws(() => loadPolicy(POLICY.replace("    model: gemini-3.1-flash-lite\n", "")), PolicyError);
+	assert.throws(() => loadPolicy(POLICY.replace("counts_as: flash-on", "counts_as: ultra-max")), PolicyError);
 });
 
 // The Gemini token budget: Google's free tier refuses past 250,000 input tokens a minute, and Pi does

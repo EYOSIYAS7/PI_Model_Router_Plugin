@@ -3,11 +3,14 @@
 Both subclass Harbor's own Pi agent, so A, B and Best install Pi, take the task and report usage
 in exactly the same way.
 
-- PinnedPi (A, B): registers both NVIDIA models with NVIDIA's thinking switch
+- PinnedPi (A, B): loads the plugin with routing off: Pi stays on the model given with -m, and only
+  the rate limits apply (the plugin picks them from the model each request goes to), so A and B are
+  held to the same per-model limits as Best. B runs Lightning through a custom endpoint
+  ("harbor-endpoint", models.json below) with NVIDIA's thinking switch
   (chat_template_kwargs.enable_thinking; NVIDIA ignores reasoning_effort, see
-  docs/observations/2026-12-08-model-switch-experiment.md) and list prices, and loads the plugin
-  with routing off: Pi stays on the model given with -m, and only the rate limit applies, so all
-  three configurations send requests at the same pace.
+  docs/observations/2026-12-08-model-switch-experiment.md) and list prices. A (policy 0.11.0) runs
+  Gemini 3.5 Flash-Lite through Pi's built-in "google" provider (-m google/..., no base URL), the
+  same provider Best uses when it steps up to Flash-Lite.
 - JudgePi: routing on with the judge engine (an LLM on Lightning, asked at task start), the same
   policy. Run on one or two tuning tasks to show the engines swap; never reported as Best.
 - RouterPi (Best): the same with routing on. Decision records go to
@@ -34,7 +37,7 @@ import shlex
 from pathlib import Path
 from typing import Any
 
-from harbor.agents.installed.pi import _CUSTOM_PROVIDER, _REMOTE_PI_CONFIG_DIR, Pi
+from harbor.agents.installed.pi import _CUSTOM_PROVIDER, _PI_CONFIG_DIR_ENV, _REMOTE_PI_CONFIG_DIR, Pi
 
 PLUGIN_DIR = Path(os.environ.get("ROUTER_PLUGIN_DIR", Path(__file__).resolve().parent.parent / "plugin"))
 REMOTE_PLUGIN_DIR = (_REMOTE_PI_CONFIG_DIR / "router").as_posix()
@@ -48,12 +51,8 @@ REMOTE_PI_BUNDLE = "/opt/pi-bundle"
 PI_RETRIES = 8
 
 # List prices in $ per million tokens (pricing/ snapshots); Pi uses them for its cost block.
+# NVIDIA only: the Gemini models are Pi's built-in google provider. (Ultra left the pool in 0.11.0.)
 MODELS = [
-    {
-        "id": "nvidia/nemotron-3-ultra-550b-a55b",
-        "reasoning": True,
-        "cost": {"input": 0.25, "output": 2.0, "cacheRead": 0.1, "cacheWrite": 0},
-    },
     {
         "id": "nvidia/nemotron-3.5-lightning-30b-a3b",
         "reasoning": True,
@@ -92,6 +91,14 @@ class PinnedPi(Pi):
   }});
 }}
 """
+
+    async def exec_as_agent(self, environment, command, env=None, cwd=None, timeout_sec=None):
+        # Without models.json (A: the built-in google provider) Harbor doesn't point Pi at its config
+        # dir, so Pi would miss settings.json (PI_RETRIES). Point it there for the Pi run, as Harbor
+        # does for B and Best, so all three retry alike.
+        if "pi --print" in command and f"{_PI_CONFIG_DIR_ENV}=" not in command:
+            env = {**(env or {}), _PI_CONFIG_DIR_ENV: _REMOTE_PI_CONFIG_DIR.as_posix()}
+        return await super().exec_as_agent(environment, command, env=env, cwd=cwd, timeout_sec=timeout_sec)
 
     async def install(self, environment) -> None:
         if not (PI_BUNDLE / "bin" / "pi").exists():

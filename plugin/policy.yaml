@@ -2,19 +2,28 @@
 # The engine (rules or judge) only advises; this file decides. Read by the router at the start of
 # every Pi session. Every decision record names this version and the id of the rule that fired, so
 # a run can be traced back to the exact policy it used.
-version: "0.10.0"
+version: "0.11.0"
 
-# Models the router may choose from. cache_block_tokens: the provider caches the prompt in blocks
-# of this size (measured 2026-12-08, docs/observations/2026-12-08-model-switch-experiment.md).
+# Models the router may choose from, on two providers (0.11.0: Ultra is out of the pool).
+# cache_block_tokens: the provider caches the prompt in blocks of this size (Lightning measured
+# 2026-12-08, docs/observations/2026-12-08-model-switch-experiment.md). Gemini's free tier caches
+# nothing, so Flash-Lite's block is larger than any prompt: the estimates expect no cached tokens.
+# requests_per_minute / tokens_per_minute: a model's own rate budget. Google limits each model
+# separately (free tier: 15 requests and 250,000 input tokens a minute, cached tokens included; its
+# token-limit refusal is one Pi does not retry, so the run would end). A model without them shares
+# rate_limit below (NVIDIA limits per key). The budget is picked from the model each request goes
+# to, with routing on or off.
 models:
-  ultra:
-    provider: nvidia
-    id: nvidia/nemotron-3-ultra-550b-a55b
-    cache_block_tokens: 2192
   lightning:
     provider: nvidia
     id: nvidia/nemotron-3.5-lightning-30b-a3b
     cache_block_tokens: 2112
+  flash:
+    provider: google
+    id: gemini-3.5-flash-lite
+    cache_block_tokens: 1000000000
+    requests_per_minute: 12
+    tokens_per_minute: 200000
 
 # The ladder, weakest step first. "thinking" is the model's reasoning switch: on or off.
 # Changing only the thinking keeps the provider's cache; changing the model starts cold.
@@ -25,18 +34,19 @@ ladder:
   - id: lightning-on
     model: lightning
     thinking: on
-  - id: ultra-off
-    model: ultra
+  - id: flash-off
+    model: flash
     thinking: off
-  - id: ultra-on
-    model: ultra
+  - id: flash-on
+    model: flash
     thinking: on
 
 # The step Pi stays on when routing is off or this file cannot be read.
-# It is the same as configuration A: Ultra with thinking on.
-pinned: ultra-on
+# It is the same as configuration A: Gemini 3.5 Flash-Lite with thinking on.
+pinned: flash-on
 
-# Requests per minute this session may send. NVIDIA allows 40 per key; 30 leaves room for retries.
+# Requests per minute this session may send to a model without its own budget (the NVIDIA models).
+# NVIDIA allows 40 per key; 30 leaves room for retries.
 # The plugin waits before a request rather than letting the provider refuse it.
 rate_limit:
   requests_per_minute: 30
@@ -52,16 +62,17 @@ cache_lifetime_minutes: 5
 path_floors:
   - id: floor-payments
     paths: ["payments/**"]
-    step: ultra-on
+    step: flash-on
   - id: floor-auth
     paths: ["auth/**"]
-    step: ultra-on
+    step: flash-on
 
 rules:
-  # start-strong: until the first file edit succeeds, the task runs on this step, whatever the
-  # engine advises. The strongest model reads the repository and plans.
-  - id: start-strong
-    step: ultra-on
+  # start-step: until the first file edit succeeds, the task runs on this step, whatever the
+  # engine advises (floors still win). Was start-strong on Ultra until 0.10.0; on the 0.11.0 pool the
+  # cheap model reads the repository, and s3-stalled sends a slow start to the top step.
+  - id: start-step
+    step: lightning-on
   # follow-advice: after that, the engine's advice is taken as it is.
   - id: follow-advice
   # prefer-effort: if the advice means changing model, but a step on the current model is at most
@@ -89,7 +100,7 @@ rules:
   # test_commands (after cd, VAR=x, timeout and the like); a non-zero exit, or a failure summary in
   # its output, is a failure.
   - id: s1-failing-tests
-    step: ultra-on
+    step: flash-on
     test_commands:
       - pytest
       - py.test
@@ -110,17 +121,21 @@ rules:
   # s2-same-region: the same lines of one file (overlapping line ranges) are changed by this many
   # separate edits. Lifts after clear_after_calls calls in a row that don't edit those lines.
   - id: s2-same-region
-    step: ultra-on
+    step: flash-on
     edits: 3
     clear_after_calls: 2
-  # s3-stalled: after the first successful edit, this many calls in a row without another one: the
-  # cheap step is not getting anywhere. Lifts at the next successful edit. Added in 0.10.0 after the
-  # anyio-1121 tuning run (Best sat on Lightning for 48 calls without an edit and failed; A passed).
+  # s3-stalled: the cheap step is not getting anywhere. Raised after the first successful edit when
+  # calls_without_edit calls in a row make no other one, or before any edit once the task has made
+  # calls_before_first_edit calls (larger, so normal reading of the repository stays on the cheap
+  # step). Lifts at the next successful edit. Added in 0.10.0 after the anyio-1121 tuning run (Best
+  # sat on Lightning for 48 calls without an edit and failed; A passed); the before-first-edit part
+  # in 0.11.0, when start-step moved to Lightning.
   - id: s3-stalled
-    step: ultra-on
+    step: flash-on
     calls_without_edit: 8
+    calls_before_first_edit: 15
   # scratch-files: writing or editing these files is not a successful edit. They are the agent's own
-  # experiments (a repro script), not the fix: they don't end start-strong, don't count for the
+  # experiments (a repro script), not the fix: they don't end start-step, don't count for the
   # engine, and don't lift s3-stalled. Patterns are relative to the repository root, as for path
   # floors; an absolute path outside the repository (e.g. /tmp) is matched as it is.
   - id: scratch-files
@@ -130,7 +145,7 @@ rules:
   # floors always win over it. Every breach is recorded for the receipt.
   # soft-ceiling: past this cost, the step may go down or stay but not up, unless a floor needs it.
   # Provisional: the 2026-12-10 tuning tasks cost $0.005-0.025 routed (up to $0.07 priced all at
-  # Ultra); ticket 14 measures it on the tuning set.
+  # Ultra, which costs less per token than Flash-Lite's list price).
   - id: soft-ceiling
     usd: 0.40
   # hard-ceiling: past soft x times_soft, every call runs on the cheapest step the floors allow,
@@ -144,31 +159,30 @@ rules:
   - id: latency-target
     seconds_per_call: 15
     window_calls: 5
-  # fallback: when NVIDIA refuses (HTTP 429 or a server error), the request is backed off and retried
-  # on NVIDIA for retry_minutes; if NVIDIA still refuses, the task goes on on this model, a second
-  # provider, for the rest of the task. It is never a step on the ladder (ADR 0001): it costs more
-  # than Ultra. It counts as meeting floors up to counts_as, and its thinking level is never changed.
-  # A refused Lightning call goes to Ultra at once if no ceiling holds the step down; otherwise it
-  # waits and retries Lightning. requests_per_minute and tokens_per_minute: the fallback provider's
-  # own budget. Google's free tier allows 15 requests and 250,000 input tokens a minute (cached
-  # tokens count); its token-limit refusal is one Pi does not retry, so the run would end. Each
-  # request reserves its estimated prompt size and waits until it fits.
+  # fallback: a refused call (HTTP 429 or a server error) on a step below the top goes to the top
+  # step's model at once, same thinking, if no ceiling holds the step down; otherwise it waits and
+  # retries. When the top model refuses, the request is backed off and retried on it for
+  # retry_minutes; if it still refuses, the task goes on on this model for the rest of the task.
+  # It is never a step on the ladder (ADR 0001). It counts as meeting floors up to counts_as, and its
+  # thinking level is never changed. requests_per_minute and tokens_per_minute: its own budget (a
+  # separate per-model limit at Google). Each request reserves its estimated prompt size and waits
+  # until it fits.
   - id: fallback
     provider: google
-    model: gemini-3.5-flash-lite
+    model: gemini-3.1-flash-lite
     retry_minutes: 2
     requests_per_minute: 12
     tokens_per_minute: 200000
-    counts_as: ultra-on
+    counts_as: flash-on
   # subtask: the agent's `delegate` tool hands a self-contained piece of work to a fresh Pi process
   # with a written spec (goal, relevant files, facts already established, constraints, done-when;
   # a spec missing any of them is rejected). Its start is a cold moment: the engine advises on the
   # spec, the ceilings apply (the task's cost so far, the parent's included), and no no-switch rule
   # refuses the step. The child inherits every floor in force (path and signal), held for the whole
-  # sub-task; a path named in the spec raises its floor for the child. start_strong: whether
-  # start-strong also applies to a sub-task (false: the spec is the plan, so the child follows the
+  # sub-task; a path named in the spec raises its floor for the child. start_step: whether
+  # start-step also applies to a sub-task (false: the spec is the plan, so the child follows the
   # engine from its first call). max_calls: the child is stopped after this many calls. Sub-tasks
   # run one at a time, on the same rate budget as the parent; their usage is added to the parent's.
   - id: subtask
-    start_strong: false
+    start_step: false
     max_calls: 30

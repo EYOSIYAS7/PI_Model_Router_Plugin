@@ -17,8 +17,8 @@ from pathlib import Path
 
 CONFIGS = ("A", "B", "Best")
 LABELS = {
-    "A": "A: Pi pinned to Ultra·on",
-    "B": "B: Pi pinned to Lightning·on",
+    "A": "A: Pi pinned to Gemini 3.5 Flash-Lite, thinking on",
+    "B": "B: Pi pinned to Nemotron 3.5 Lightning, thinking on",
     "Best": "Best: Pi with the router (rules engine)",
 }
 ID_RE = re.compile(r"\b[A-Za-z0-9][A-Za-z0-9_.-]*__[A-Za-z0-9_.-]+-\d+(?:_[a-z]+)?\b")  # e.g. a__b-1, a__b-1_interface

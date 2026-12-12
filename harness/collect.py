@@ -8,8 +8,11 @@ Writes
                                     text (the session file is a raw NVIDIA transcript and is never
                                     copied; trial terms 4.2)
   traces/<task-id>/<config>.jsonl   the router's trace, ending with an `outcome` record (reward and the
-                                    ids of every decision record), plus traces/<task-id>/<config>.<sub>.jsonl
-                                    for each sub-task's child trace
+                                    ids of every decision record); every decision record also carries the
+                                    task outcome (`taskOutcome`: reward, exception), so each record stands
+                                    alone ("one JSONL record per decision ... and the task outcome").
+                                    Plus traces/<task-id>/<config>.<sub>.jsonl for each sub-task's child
+                                    trace
 
 Model-written text is removed from the copied traces (scrub): a sub-task's spec (written by the parent
 model) becomes each field's length in characters; the judge engine's reasons become empty and an
@@ -148,14 +151,17 @@ def collect(job: Path, root: Path, config: str | None = None, task: str | None =
     if trace:
         decisions = [r["id"] for r in trace if r.get("type") == "decision"]
         outcome = {"type": "outcome", "task": tid, "config": cfg, "reward": reward, "exception": run["exception"], "decisions": decisions}
+        stamp = {"task": tid, "config": cfg, "reward": reward, "exception": run["exception"]}
+        stamped = [{**r, "taskOutcome": stamp} if r.get("type") == "decision" else r for r in trace]
         out_trace = root / "traces" / tid / f"{cfg}.jsonl"
         out_trace.parent.mkdir(parents=True, exist_ok=True)
-        out_trace.write_text("".join(json.dumps(scrub(r)) + "\n" for r in [*trace, outcome]))
+        out_trace.write_text("".join(json.dumps(scrub(r)) + "\n" for r in [*stamped, outcome]))
         written.append(out_trace)
         for sub in sorted(trace_file.parent.glob("trace-subtask-*.jsonl")):
             sid = sub.stem.split("-subtask-")[-1]
             dst = out_trace.with_name(f"{cfg}.{sid}.jsonl")
-            dst.write_text("".join(json.dumps(scrub(r)) + "\n" for r in read_jsonl(sub)))
+            sub_trace = [{**r, "taskOutcome": stamp} if r.get("type") == "decision" else r for r in read_jsonl(sub)]
+            dst.write_text("".join(json.dumps(scrub(r)) + "\n" for r in sub_trace))
             written.append(dst)
     return written
 

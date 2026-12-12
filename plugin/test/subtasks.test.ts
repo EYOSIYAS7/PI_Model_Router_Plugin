@@ -83,7 +83,7 @@ test("a child of a session under a path floor is decided at or above that floor,
 	const out = await r.handle({ type: "subtask_start", now: 1, spec });
 	assert.ok(out.subtask?.ok);
 	if (!out.subtask?.ok) return;
-	assert.equal(out.subtask.seed.step, "ultra-on");
+	assert.equal(out.subtask.seed.step, "flash-on");
 	assert.equal(out.subtask.seed.rule, "floor-payments");
 	assert.ok(out.subtask.seed.floors.some((f) => f.id === "floor-payments"));
 });
@@ -94,7 +94,7 @@ test("spec text can raise a floor for the child (and only for the child)", async
 	const out = await r.handle({ type: "subtask_start", now: 1, spec: { ...SPEC, relevant_files: ["auth/session.py"] } });
 	assert.ok(out.subtask?.ok);
 	if (!out.subtask?.ok) return;
-	assert.equal(out.subtask.seed.step, "ultra-on");
+	assert.equal(out.subtask.seed.step, "flash-on");
 	assert.equal(out.subtask.seed.rule, "floor-auth");
 	// The parent itself is not floored by its child's spec.
 	const status = await r.handle({ type: "route", now: 2, args: "" });
@@ -102,7 +102,7 @@ test("spec text can raise a floor for the child (and only for the child)", async
 });
 
 test("the child decision is made as a cold moment: no switch penalty, and the parent's own routing is unchanged", async () => {
-	// The parent is on Ultra·on after one call: min-dwell (3 calls) would refuse a model switch now.
+	// The parent is on Flash·on after one call: min-dwell (3 calls) would refuse a model switch now.
 	const advise = fixed("lightning-on");
 	const r = router({ engine: advise });
 	await feed(r, [...start(), turn(ULTRA, [{ tool: "edit", isError: false }])]);
@@ -141,7 +141,7 @@ test("the judge is consulted at sub-task start, on the spec, and its call is cou
 		now: () => 0,
 		complete: async (_s, user) => {
 			seen.push(user);
-			return { text: '{"step": "ultra-off", "confidence": 0.7, "reason": "tests"}', usage: { input: 300, output: 20, cacheRead: 0, cacheWrite: 0 } };
+			return { text: '{"step": "flash-off", "confidence": 0.7, "reason": "tests"}', usage: { input: 300, output: 20, cacheRead: 0, cacheWrite: 0 } };
 		},
 	});
 	const r = router({ engine });
@@ -150,7 +150,7 @@ test("the judge is consulted at sub-task start, on the spec, and its call is cou
 	assert.equal(seen.length, 2); // task start, sub-task start
 	assert.ok(seen[1].includes("subtask_start") && seen[1].includes(SPEC.done_when));
 	assert.ok(out.records.some((x) => x.type === "engine_call" && x.point === "subtask_start"));
-	assert.ok(out.subtask?.ok && out.subtask.seed.step === "ultra-off");
+	assert.ok(out.subtask?.ok && out.subtask.seed.step === "flash-off");
 });
 
 test("the parent's receipt and totals include the child's usage; the sub-task record has spec, decision and child usage", async () => {
@@ -197,10 +197,10 @@ test("a child router starts from the parent's decision: no engine call, the inhe
 	const engine: Engine = { ...rulesEngine, async advise(i) { asked += 1; return rulesEngine.advise(i); } };
 	const seed: SubtaskSeed = {
 		id: "s1",
-		step: "ultra-on",
+		step: "flash-on",
 		rule: "s1-failing-tests",
-		advice: { step: "ultra-on", confidence: 0.8, reasons: ["signal floor"] },
-		floors: [{ id: "s1-failing-tests", kind: "signal", step: "ultra-on", sinceCall: 4, trigger: "a test run failed again after an edit" }],
+		advice: { step: "flash-on", confidence: 0.8, reasons: ["signal floor"] },
+		floors: [{ id: "s1-failing-tests", kind: "signal", step: "flash-on", sinceCall: 4, trigger: "a test run failed again after an edit" }],
 		costUsd: 0,
 	};
 	const r = router({ engine, subtask: seed });
@@ -215,7 +215,7 @@ test("a child router starts from the parent's decision: no engine call, the inhe
 	assert.equal(d[0].point, "subtask_start");
 	assert.equal(d[0].rule, "s1-failing-tests");
 	assert.equal(d[0].consulted, false);
-	assert.ok(d.every((x) => (x.decision as { step: string }).step === "ultra-on"));
+	assert.ok(d.every((x) => (x.decision as { step: string }).step === "flash-on"));
 });
 
 test("a child router without floors is not started strong: it follows the engine from its first call", async () => {
@@ -232,7 +232,7 @@ test("a child router without floors is not started strong: it follows the engine
 	const d = decisions(out);
 	assert.equal((d[0].decision as { step: string }).step, "lightning-on");
 	const next = await r.handle({ type: "route", now: 1, args: "" });
-	assert.ok(!next.text?.includes("start-strong"), next.text);
+	assert.ok(!next.text?.includes("start-step"), next.text);
 	// The loaded record says it is a sub-task.
 	assert.equal(all(out).find((x) => x.type === "loaded")?.subtask, "s1");
 });
@@ -246,7 +246,7 @@ test("a child router counts the parent's cost so far against the task's ceilings
 		floors: [],
 		costUsd: 10, // far past the hard ceiling
 	};
-	const r = router({ subtask: seed, engine: fixed("ultra-on") });
+	const r = router({ subtask: seed, engine: fixed("flash-on") });
 	const out = await feed(r, [...start("<the spec>"), turn(LIGHTNING, [{ tool: "edit", isError: false }]), turn(LIGHTNING)]);
 	const d = decisions(out);
 	assert.equal(d.at(-1)!.rule, "hard-ceiling");

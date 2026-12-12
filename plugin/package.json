@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Pi 1.8.0 extension: routes each LLM call between Nemotron Ultra and Lightning under a versioned policy",
+  "description": "Pi 1.8.0 extension: routes each LLM call between Nemotron Lightning (NVIDIA) and Gemini Flash-Lite (Google) under a versioned policy",
   "main": "index.ts",
   "keywords": [
     "pi-package"

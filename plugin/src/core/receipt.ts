@@ -1,7 +1,7 @@
 // Receipt and /route text (ticket 07). Part of the routing core: no Pi imports.
 // Every figure follows from what the router recorded: each call's served model and reported usage,
 // the engine's own calls, the decision records and the breaches. Every cost is a list-price
-// estimate in USD (prices.json); the NVIDIA trial itself charges $0.
+// estimate in USD (prices.json); the NVIDIA trial and Gemini's free tier charge $0.
 import type { PriceTable } from "./estimator.ts";
 import type { Breach, TraceRecord, Usage } from "./router.ts";
 
@@ -116,7 +116,7 @@ function add(a: CostSplit, b: CostSplit): CostSplit {
 }
 
 /**
- * The same per-call token counts priced at the pinned model (Ultra·on), with Ultra's cache: a call
+ * The same per-call token counts priced at the pinned model (configuration A's), with its cache: a call
  * reads from cache ⌊previous call's prompt ÷ block⌋ × block tokens, and none on the first call,
  * after a compaction, or after an idle gap longer than the cache lifetime. Output tokens are the
  * ones the routed run produced.
@@ -215,9 +215,9 @@ export function buildReceipt(inp: ReceiptInput): Receipt {
 			usd: pinUsd,
 			differenceUsd: pinUsd === null ? null : pinUsd - all.total,
 			method:
-				"estimate: this run's per-call token counts priced at the pinned model (Ultra·on), cached tokens from its cache blocks; " +
-				"it is not a run of configuration A (Ultra would have taken its own path), the engine's calls are left out, " +
-				"and thinking tokens that Ultra·on would add to calls run with thinking off are not counted",
+				`estimate: this run's per-call token counts priced at the pinned model (${inp.pinned?.id ?? "unknown"}, thinking on), cached tokens from its cache blocks (none on Gemini's free tier); ` +
+				"it is not a run of configuration A (the pinned model would have taken its own path), the engine's calls are left out, " +
+				"and thinking tokens that the pinned model would add to calls run with thinking off are not counted",
 		},
 		routingOff: off,
 		unpricedModels: [...unpriced],
@@ -230,7 +230,7 @@ const short = (model: string) => model.replace(/^.*\//, "");
 
 export function receiptText(r: Receipt): string {
 	const lines = [
-		`Router receipt (plugin ${r.plugin}, policy ${r.policyVersion ?? "none"}, engine ${r.engine ?? "none"}). All costs are list-price estimates in USD; the NVIDIA trial charges $0.`,
+		`Router receipt (plugin ${r.plugin}, policy ${r.policyVersion ?? "none"}, engine ${r.engine ?? "none"}). All costs are list-price estimates in USD; the NVIDIA trial and Gemini's free tier charge $0.`,
 		`Calls: ${r.calls}${r.engineCalls ? `, plus ${r.engineCalls} by the ${r.engine} engine` : ""}.`,
 		`Model mix: ${r.modelMix.map((m) => `${short(m.model)} ${m.calls} (${pct(m.share)})`).join(", ") || "none"}.`,
 	];
@@ -271,7 +271,7 @@ export function receiptText(r: Receipt): string {
 	return lines.join("\n");
 }
 
-/** "Ultra·on" from a step id like "ultra-on". */
+/** "Flash·on" from a step id like "flash-on". */
 export function stepName(id: string): string {
 	if (!id.includes("-")) return `${id.charAt(0).toUpperCase()}${id.slice(1)}`; // "fallback"
 	const [m, t] = id.split("-");

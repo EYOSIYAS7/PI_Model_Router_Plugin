@@ -3,8 +3,8 @@
 //
 // Environment:
 //   ROUTER_ROUTING=off      the off switch for a whole run (configurations A and B): no routing, Pi stays
-//                           on the model it was started with (Ultra·on for A and Best runs), rate limit
-//                           and receipt only. /route on still turns routing on.
+//                           on the model it was started with, rate limit and receipt only. /route on
+//                           still turns routing on.
 //   ROUTER_ENGINE=judge     use the judge engine (LLM on Lightning) instead of the rules engine
 //   ROUTER_TRACE_FILE       where decision records go (Harbor: /logs/agent/router/trace.jsonl)
 //   ROUTER_POLICY_FILE      policy to load (default: policy.yaml next to this plugin)
@@ -14,10 +14,12 @@
 //   ROUTER_RATE_FILE        the request budget shared by every Pi process on the NVIDIA key (ticket 08).
 //                           Default: rate-budget-nvidia.json next to the trace file. Set for this
 //                           process so that child processes (sub-tasks) inherit it.
-//   ROUTER_FALLBACK_RATE_FILE the fallback provider's own budget (ticket 09). Default:
+//   ROUTER_FALLBACK_RATE_FILE the fallback model's own budget (ticket 09). Default:
 //                           rate-budget-google.json next to the trace file. Inherited the same way.
-//   ROUTER_FORCE_FALLBACK_AFTER=<n>  container check only: after call n, act as if NVIDIA had refused
-//                           for the whole retry time and fall back to Gemini.
+//                           A model with its own budget in the policy (Flash-Lite) uses
+//                           rate-budget-<name>.json in the folder of ROUTER_RATE_FILE.
+//   ROUTER_FORCE_FALLBACK_AFTER=<n>  container check only: after call n, act as if the current model
+//                           had refused for the whole retry time and fall back.
 //   ROUTER_SUBTASK          set by the plugin for a sub-task's child process only (ticket 10): the
 //                           parent's decision and the floors the child inherits (JSON). A child has no
 //                           delegate tool (one level of sub-tasks).
@@ -27,8 +29,8 @@
 // child's trace is trace-subtask-<id>.jsonl next to this one, and its usage is added to this
 // session with pi.appendUsage.
 //
-// The fallback model (Gemini) is Pi's built-in "google" provider: GEMINI_API_KEY must be in Pi's
-// environment, or setModel refuses it (an "error" record says so).
+// The Gemini models (Flash-Lite on the ladder, the fallback) are Pi's built-in "google" provider:
+// GEMINI_API_KEY must be in Pi's environment, or setModel refuses them (an "error" record says so).
 //
 // Command: /route (the last five decisions), /route off (pinned model, no routing), /route on.
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -42,7 +44,7 @@ import { createJudgeEngine } from "./core/judge.ts";
 import { fileBudget } from "./rate-file.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const PINNED = { provider: "nvidia", id: "nvidia/nemotron-3-ultra-550b-a55b" };
+const PINNED = { provider: "google", id: "gemini-3.5-flash-lite" };
 const JUDGE_MODEL = "nvidia/nemotron-3.5-lightning-30b-a3b";
 const NVIDIA_URL = "https://integrate.api.nvidia.com/v1";
 const THINKING_ON = "medium";
@@ -139,7 +141,7 @@ export default function routerExtension(pi: any): void {
 		try {
 			seed = JSON.parse(process.env.ROUTER_SUBTASK);
 		} catch {
-			seed = undefined; // a broken seed: the child routes as a new task (start-strong, Ultra·on)
+			seed = undefined; // a broken seed: the child routes as a new task (start-step)
 		}
 	}
 	const router = createRouter({
@@ -150,6 +152,7 @@ export default function routerExtension(pi: any): void {
 		prices,
 		budget,
 		fallbackBudget: fileBudget(fallbackRateFile),
+		budgetFor: (name) => fileBudget(join(dirname(rateFile), `rate-budget-${name}.json`)),
 		forceFallbackAfterCall: Number.isInteger(forced) && forced > 0 ? forced : undefined,
 		subtask: seed,
 	});
@@ -348,10 +351,12 @@ export default function routerExtension(pi: any): void {
 		} catch {
 			// not serialisable: the estimate falls back to the last call's size
 		}
-		const out = await step({ type: "before_request", now: Date.now(), sent, promptChars }, ctx);
+		const target = typeof ctx?.model?.id === "string" ? ctx.model.id : null;
+		const out = await step({ type: "before_request", now: Date.now(), sent, target, promptChars }, ctx);
 		const sign = out.commands.find((c) => c.type === "sign_tool_calls");
-		// Only in a Gemini fallback (the core issues the command then and never otherwise): Pi drops
-		// other models' thought signatures, and Gemini rejects unsigned function calls with HTTP 400.
+		// Requests to Google with routing on (the core issues the command then and never otherwise): Pi
+		// drops other models' thought signatures, and Gemini rejects unsigned function calls with HTTP
+		// 400. Only calls without a signature get the placeholder; Gemini's own are kept.
 		if (!sign || sign.type !== "sign_tool_calls" || !Array.isArray(p.contents)) return undefined; // payload unchanged
 		let signed = 0;
 		for (const c of p.contents) {
@@ -363,7 +368,7 @@ export default function routerExtension(pi: any): void {
 			}
 		}
 		if (!signed) return undefined;
-		write([{ type: "signature_placeholder", ts: new Date().toISOString(), model: sent.model, functionCalls: signed }]);
+		write([{ type: "signature_placeholder", ts: new Date().toISOString(), model: sent.model ?? target, functionCalls: signed }]);
 		return p;
 	});
 

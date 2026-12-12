@@ -42,7 +42,7 @@ const pytest = (ok: boolean, command = "cd /testbed && python -m pytest tests/te
 });
 const recs = (out: Awaited<ReturnType<typeof run>>, type: string) => out.flatMap((s) => s.records).filter((r) => r.type === type);
 
-test("S1: two failing test runs with an edit between → Ultra·on, rule s1-failing-tests recorded", async () => {
+test("S1: two failing test runs with an edit between → Flash·on, rule s1-failing-tests recorded", async () => {
 	const out = await run([
 		...start(),
 		call(ULTRA, [edit("src/graph.py")]),
@@ -54,7 +54,7 @@ test("S1: two failing test runs with an edit between → Ultra·on, rule s1-fail
 	]);
 	const d = decisions(out);
 	assert.equal(step(d[4]), "lightning-off"); // on Lightning before the second failure
-	assert.equal(step(d[5]), "ultra-on");
+	assert.equal(step(d[5]), "flash-on");
 	assert.equal(d[5].rule, "s1-failing-tests");
 	assert.equal(d[5].point, "step_up_signal");
 	assert.equal(d[5].refused, null); // a floor bypasses min-dwell (one call on Lightning)
@@ -97,13 +97,13 @@ test("S1 lifts after a passing test run; the step-down that follows still obeys 
 	assert.equal(lifted[0].reason, "a test run passed");
 	// Call 8: the advice is Lightning·off, but only 2 calls on Ultra since the switch: min-dwell
 	// refuses the model change, so only the thinking goes off.
-	assert.equal(step(d[7]), "ultra-off");
+	assert.equal(step(d[7]), "flash-off");
 	assert.equal(d[7].rule, "min-dwell");
 	assert.deepEqual(d[7].floors, []);
 	assert.ok(d.slice(8).some((r) => step(r) === "lightning-off"), d.map(step).join(","));
 });
 
-test("S2: three overlapping edits to one region → Ultra·on, rule s2-same-region recorded", async () => {
+test("S2: three overlapping edits to one region → Flash·on, rule s2-same-region recorded", async () => {
 	const out = await run([
 		...start(),
 		call(ULTRA, [edit("src/graph.py", 40, 3)]),
@@ -115,7 +115,7 @@ test("S2: three overlapping edits to one region → Ultra·on, rule s2-same-regi
 	]);
 	const d = decisions(out);
 	assert.equal(step(d[4]), "lightning-off");
-	assert.equal(step(d[5]), "ultra-on");
+	assert.equal(step(d[5]), "flash-on");
 	assert.equal(d[5].rule, "s2-same-region");
 	const fl = recs(out, "floor");
 	assert.equal(fl.length, 1);
@@ -189,7 +189,7 @@ test("a path floor is still in force after every signal floor has lifted", async
 	assert.deepEqual(recs(out, "floor").map((r) => r.id).sort(), ["floor-auth", "s1-failing-tests", "s2-same-region"]);
 	assert.deepEqual(recs(out, "floor_lifted").map((r) => r.id).sort(), ["s1-failing-tests", "s2-same-region"]);
 	const d = decisions(out);
-	assert.ok(d.every((r) => step(r) === "ultra-on"), d.map(step).join(","));
+	assert.ok(d.every((r) => step(r) === "flash-on"), d.map(step).join(","));
 	const last = d[d.length - 1];
 	assert.equal(last.rule, "floor-auth");
 	assert.deepEqual((last.floors as { id: string }[]).map((f) => f.id), ["floor-auth"]);
@@ -220,7 +220,7 @@ test("the judge is asked at task start and when a signal floor is raised, nowher
 	assert.equal(asked, 2);
 	assert.deepEqual(recs(out, "engine_call").map((r) => r.point), ["task_start", "step_up_signal"]);
 	// The floor clamps the judge's cheap advice.
-	assert.equal(step(decisions(out)[3]), "ultra-on");
+	assert.equal(step(decisions(out)[3]), "flash-on");
 });
 
 test("test-run detection: the policy's commands, after cd, VAR=x, timeout and folders", () => {
@@ -267,20 +267,20 @@ test("patch parsing: changed lines without context, and line shifts", () => {
 // brings the strongest step back.
 const write = (path: string): ToolOutcome => ({ tool: "write", isError: false, path });
 
-test("scratch-files: writing a repro script does not end start-strong; the first real edit does", async () => {
+test("scratch-files: writing a repro script does not end start-step; the first real edit does", async () => {
 	const out = await run([
 		...start(),
-		call(ULTRA, [write("/testbed/test_repro.py")]),
-		call(ULTRA, [write("/tmp/check.py"), edit("/testbed/reproduce_bug.py")]),
-		call(ULTRA, [edit("/testbed/src/graph.py")]),
-		call(ULTRA),
+		call(LIGHTNING, [write("/testbed/test_repro.py")]),
+		call(LIGHTNING, [write("/tmp/check.py"), edit("/testbed/reproduce_bug.py")]),
+		call(LIGHTNING, [edit("/testbed/src/graph.py")]),
+		call(LIGHTNING),
 	]);
 	const d = decisions(out);
-	assert.equal(step(d[1]), "ultra-on");
-	assert.equal(d[1].rule, "start-strong");
+	assert.equal(step(d[1]), "lightning-on");
+	assert.equal(d[1].rule, "start-step");
 	assert.equal((d[1].inputs as { successfulEdits: number }).successfulEdits, 0);
-	assert.equal(d[2].rule, "start-strong");
-	assert.notEqual(d[3].rule, "start-strong"); // a real edit: the plan exists
+	assert.equal(d[2].rule, "start-step");
+	assert.notEqual(d[3].rule, "start-step"); // a real edit: the plan exists
 	assert.equal((d[3].inputs as { successfulEdits: number }).successfulEdits, 1);
 	assert.deepEqual(
 		recs(out, "scratch_edit").map((r) => r.path),
@@ -289,17 +289,33 @@ test("scratch-files: writing a repro script does not end start-strong; the first
 	assert.ok(recs(out, "scratch_edit").every((r) => r.rule === "scratch-files"));
 });
 
-test("s3-stalled: 8 calls in a row without a real edit → Ultra·on; the next real edit lifts it", async () => {
+test("s3-stalled: 8 calls in a row without a real edit → Flash·on; the next real edit lifts it", async () => {
 	const idle = Array.from({ length: 8 }, () => call(LIGHTNING, [write("/testbed/test_repro.py")]));
 	const out = await run([...start(), call(ULTRA, [edit("/testbed/src/graph.py")]), ...idle, call(ULTRA, [edit("/testbed/src/graph.py", 90)]), call(ULTRA)]);
 	const d = decisions(out);
-	assert.notEqual(d[1].rule, "start-strong");
+	assert.notEqual(d[1].rule, "start-step");
 	assert.notEqual(d[8].rule, "s3-stalled"); // 7 calls without an edit: not yet
 	assert.equal(step(d[8]).startsWith("lightning"), true);
-	assert.equal(step(d[9]), "ultra-on");
+	assert.equal(step(d[9]), "flash-on");
 	assert.equal(d[9].rule, "s3-stalled");
 	assert.equal(d[9].point, "step_up_signal");
 	assert.deepEqual(recs(out, "floor").map((r) => [r.id, r.afterCall]), [["s3-stalled", 9]]);
 	assert.deepEqual(recs(out, "floor_lifted").map((r) => [r.id, r.afterCall]), [["s3-stalled", 10]]);
 	assert.notEqual(d[10].rule, "s3-stalled");
+});
+
+// Policy 0.11.0: start-step is Lightning·on, so a slow start must reach the top step too.
+test("s3-stalled before the first edit: 15 calls without a real edit (scratch files don't count) → Flash·on; the first real edit lifts it", async () => {
+	const reading = Array.from({ length: 15 }, (_, i) => call(LIGHTNING, i === 3 ? [write("/testbed/reproduce.py")] : []));
+	const out = await run([...start(), ...reading, call(ULTRA, [edit("/testbed/src/graph.py")]), call(LIGHTNING)]);
+	const d = decisions(out);
+	// Calls 1-15 on Lightning·on (start-step); call 16 on Flash·on, raised after call 15.
+	assert.ok(d.slice(0, 15).every((x) => step(x) === "lightning-on" && x.rule === "start-step"));
+	assert.equal(step(d[15]), "flash-on");
+	assert.equal(d[15].rule, "s3-stalled");
+	assert.equal(d[15].point, "step_up_signal");
+	assert.deepEqual(recs(out, "floor").map((r) => [r.id, r.afterCall, r.trigger]), [["s3-stalled", 15, "15 calls and no successful edit yet"]]);
+	// The edit on call 16 lifts it.
+	assert.deepEqual(recs(out, "floor_lifted").map((r) => [r.id, r.afterCall]), [["s3-stalled", 16]]);
+	assert.notEqual(d[16].rule, "s3-stalled");
 });

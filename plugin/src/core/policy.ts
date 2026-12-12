@@ -9,6 +9,9 @@ export interface ModelRef {
 	provider: string;
 	id: string;
 	cacheBlockTokens: number;
+	/** The model's own rate budget (Google limits each model separately); absent = the shared rate_limit. */
+	requestsPerMinute?: number;
+	tokensPerMinute?: number;
 }
 
 export interface Step {
@@ -36,7 +39,7 @@ export interface Policy {
 	requestsPerMinute: number;
 	cacheLifetimeMs: number;
 	rules: {
-		startStrong: { id: "start-strong"; step: Step };
+		startStep: { id: "start-step"; step: Step };
 		followAdvice: { id: "follow-advice" };
 		preferEffort: { id: "prefer-effort"; withinSteps: number };
 		minDwell: { id: "min-dwell"; calls: number };
@@ -44,13 +47,13 @@ export interface Policy {
 		payback: { id: "payback"; withinCalls: number };
 		failingTests: { id: "s1-failing-tests"; step: Step; testCommands: string[] };
 		sameRegion: { id: "s2-same-region"; step: Step; edits: number; clearAfterCalls: number };
-		stalled: { id: "s3-stalled"; step: Step; callsWithoutEdit: number };
+		stalled: { id: "s3-stalled"; step: Step; callsWithoutEdit: number; callsBeforeFirstEdit: number };
 		scratchFiles: { id: "scratch-files"; paths: string[] };
 		softCeiling: { id: "soft-ceiling"; usd: number };
 		hardCeiling: { id: "hard-ceiling"; usd: number; timesSoft: number };
 		latencyTarget: { id: "latency-target"; secondsPerCall: number; windowCalls: number };
 		fallback: Fallback;
-		subtask: { id: "subtask"; startStrong: boolean; maxCalls: number };
+		subtask: { id: "subtask"; startStep: boolean; maxCalls: number };
 	};
 }
 
@@ -59,7 +62,7 @@ export interface Fallback {
 	id: "fallback";
 	provider: string;
 	modelId: string;
-	/** How long NVIDIA refusals are retried before falling back. */
+	/** How long the top model's refusals are retried before falling back. */
 	retryMs: number;
 	/** The fallback provider's own request budget. */
 	requestsPerMinute: number;
@@ -73,11 +76,11 @@ export class PolicyError extends Error {}
 
 const TOP_KEYS = ["version", "models", "ladder", "pinned", "rate_limit", "cache_lifetime_minutes", "path_floors", "rules"];
 const FLOOR_KEYS = ["id", "paths", "step"];
-const MODEL_KEYS = ["provider", "id", "cache_block_tokens"];
+const MODEL_KEYS = ["provider", "id", "cache_block_tokens", "requests_per_minute", "tokens_per_minute"];
 const STEP_KEYS = ["id", "model", "thinking"];
 /** Each rule id the router knows, and the keys it takes. Path floors add their own ids. */
 const RULE_KEYS: Record<string, string[]> = {
-	"start-strong": ["id", "step"],
+	"start-step": ["id", "step"],
 	"follow-advice": ["id"],
 	"prefer-effort": ["id", "within_steps"],
 	"min-dwell": ["id", "calls"],
@@ -85,13 +88,13 @@ const RULE_KEYS: Record<string, string[]> = {
 	payback: ["id", "within_calls"],
 	"s1-failing-tests": ["id", "step", "test_commands"],
 	"s2-same-region": ["id", "step", "edits", "clear_after_calls"],
-	"s3-stalled": ["id", "step", "calls_without_edit"],
+	"s3-stalled": ["id", "step", "calls_without_edit", "calls_before_first_edit"],
 	"scratch-files": ["id", "paths"],
 	"soft-ceiling": ["id", "usd"],
 	"hard-ceiling": ["id", "times_soft"],
 	"latency-target": ["id", "seconds_per_call", "window_calls"],
 	fallback: ["id", "provider", "model", "retry_minutes", "requests_per_minute", "tokens_per_minute", "counts_as"],
-	subtask: ["id", "start_strong", "max_calls"],
+	subtask: ["id", "start_step", "max_calls"],
 };
 
 function wholeNumber(v: unknown, where: string, min = 0): number {
@@ -141,7 +144,13 @@ export function loadPolicy(text: string): Policy {
 			throw new PolicyError(`model "${name}" needs provider and id`);
 		}
 		const block = wholeNumber(m.cache_block_tokens, `model "${name}": cache_block_tokens`, 1);
-		models[name] = { name, provider: m.provider, id: m.id, cacheBlockTokens: block };
+		const model: ModelRef = { name, provider: m.provider, id: m.id, cacheBlockTokens: block };
+		// A model's own budget: both limits or neither (a token limit alone would share the request count).
+		if (m.requests_per_minute !== undefined || m.tokens_per_minute !== undefined) {
+			model.requestsPerMinute = positive(m.requests_per_minute, `model "${name}": requests_per_minute`);
+			model.tokensPerMinute = wholeNumber(m.tokens_per_minute, `model "${name}": tokens_per_minute`, 1);
+		}
+		models[name] = model;
 	}
 
 	if (!Array.isArray(raw.ladder) || raw.ladder.length === 0) throw new PolicyError("missing ladder");
@@ -196,8 +205,8 @@ export function loadPolicy(text: string): Policy {
 	for (const id of Object.keys(RULE_KEYS)) {
 		if (!seen[id]) throw new PolicyError(`missing rule "${id}"`);
 	}
-	const strong = seen["start-strong"].step;
-	if (typeof strong !== "string" || !steps[strong]) throw new PolicyError(`rule "start-strong" names an unknown step`);
+	const startKey = seen["start-step"].step;
+	if (typeof startKey !== "string" || !steps[startKey]) throw new PolicyError(`rule "start-step" names an unknown step`);
 	const within = wholeNumber(seen["prefer-effort"].within_steps, `rule "prefer-effort": within_steps`);
 	const dwell = wholeNumber(seen["min-dwell"].calls, `rule "min-dwell": calls`);
 	const cap = wholeNumber(seen["switch-cap"].per_task, `rule "switch-cap": per_task`);
@@ -214,6 +223,7 @@ export function loadPolicy(text: string): Policy {
 	const regionEdits = wholeNumber(seen["s2-same-region"].edits, `rule "s2-same-region": edits`, 2);
 	const clearAfter = wholeNumber(seen["s2-same-region"].clear_after_calls, `rule "s2-same-region": clear_after_calls`, 1);
 	const stalledCalls = wholeNumber(seen["s3-stalled"].calls_without_edit, `rule "s3-stalled": calls_without_edit`, 1);
+	const beforeFirst = wholeNumber(seen["s3-stalled"].calls_before_first_edit, `rule "s3-stalled": calls_before_first_edit`, 1);
 	const scratch = seen["scratch-files"].paths;
 	if (!Array.isArray(scratch) || !scratch.every((x) => typeof x === "string" && x.trim() !== "")) {
 		throw new PolicyError(`rule "scratch-files": paths must be a list of patterns (use [] for none)`);
@@ -234,7 +244,7 @@ export function loadPolicy(text: string): Policy {
 	const countsAsKey = fb.counts_as;
 	if (typeof countsAsKey !== "string" || !steps[countsAsKey]) throw new PolicyError(`rule "fallback": counts_as names an unknown step`);
 	const sub = seen.subtask;
-	if (typeof sub.start_strong !== "boolean") throw new PolicyError(`rule "subtask": start_strong must be true or false`);
+	if (typeof sub.start_step !== "boolean") throw new PolicyError(`rule "subtask": start_step must be true or false`);
 	const subMax = wholeNumber(sub.max_calls, `rule "subtask": max_calls`, 1);
 
 	return {
@@ -247,7 +257,7 @@ export function loadPolicy(text: string): Policy {
 		requestsPerMinute: rpm,
 		cacheLifetimeMs: lifetime * 60_000,
 		rules: {
-			startStrong: { id: "start-strong", step: steps[strong] },
+			startStep: { id: "start-step", step: steps[startKey] },
 			followAdvice: { id: "follow-advice" },
 			preferEffort: { id: "prefer-effort", withinSteps: within },
 			minDwell: { id: "min-dwell", calls: dwell },
@@ -255,7 +265,7 @@ export function loadPolicy(text: string): Policy {
 			payback: { id: "payback", withinCalls: horizon },
 			failingTests: { id: "s1-failing-tests", step: signalStep("s1-failing-tests"), testCommands: tests as string[] },
 			sameRegion: { id: "s2-same-region", step: signalStep("s2-same-region"), edits: regionEdits, clearAfterCalls: clearAfter },
-			stalled: { id: "s3-stalled", step: signalStep("s3-stalled"), callsWithoutEdit: stalledCalls },
+			stalled: { id: "s3-stalled", step: signalStep("s3-stalled"), callsWithoutEdit: stalledCalls, callsBeforeFirstEdit: beforeFirst },
 			scratchFiles: { id: "scratch-files", paths: scratch as string[] },
 			softCeiling: { id: "soft-ceiling", usd: softUsd },
 			hardCeiling: { id: "hard-ceiling", usd: softUsd * timesSoft, timesSoft },
@@ -269,7 +279,7 @@ export function loadPolicy(text: string): Policy {
 				tokensPerMinute: fbTpm,
 				countsAs: steps[countsAsKey],
 			},
-			subtask: { id: "subtask", startStrong: sub.start_strong, maxCalls: subMax },
+			subtask: { id: "subtask", startStep: sub.start_step, maxCalls: subMax },
 		},
 	};
 }

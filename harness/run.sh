@@ -3,10 +3,11 @@
 #
 #   harness/run.sh <A|B|Best> <task-id> [<task-id> ...]
 #
-#   A    = Pi pinned to Nemotron 3 Ultra, thinking on (what Copperline runs today)
-#   B    = Pi pinned to Nemotron 3.5 Lightning, thinking on
-#   Best = Pi with the routing plugin (plugin/), rules engine
+#   A    = Pi pinned to Gemini 3.5 Flash-Lite (Google), thinking on: the stronger model alone
+#   B    = Pi pinned to Nemotron 3.5 Lightning (NVIDIA), thinking on: the cheaper model alone
+#   Best = Pi with the routing plugin (plugin/), rules engine; starts on Lightning, steps up to Flash-Lite
 #   Judge = the same plugin and policy with the judge engine (tuning tasks only)
+# (Policy 0.11.0, 2026-12-12: the pool changed to two providers; A was Nemotron 3 Ultra until then.)
 #
 # FORCE_FALLBACK_AFTER=<n> (container check for ticket 09 only): after call n the plugin falls back to
 # Gemini as if NVIDIA had refused for two minutes. Use it with a TAG.
@@ -24,15 +25,18 @@ PI_VERSION=1.8.0
 MAX_TURNS="${MAX_TURNS:-60}"
 DATASET="${DATASET:-swe-rebench/swe-rebench-leaderboard}"
 JOBS_DIR="${JOBS_DIR:-$HOME/Documents/week1/harbor-jobs}"
-ULTRA=nvidia/nemotron-3-ultra-550b-a55b
+FLASH=google/gemini-3.5-flash-lite
 LIGHTNING=nvidia/nemotron-3.5-lightning-30b-a3b
+# NVIDIA models go through a custom OpenAI-compatible endpoint (Harbor writes Pi a models.json);
+# Gemini through Pi's built-in google provider, which reads GEMINI_API_KEY (passed with --ae below).
+NVIDIA_ARGS=(--base-url https://integrate.api.nvidia.com/v1 --api-key-name NVIDIA_API_KEY --api-format openai_chat_completions)
 
 config="${1:?usage: $0 <A|B|Best|Judge> <task-id>...}"; shift
 case "$config" in
-  A)    agent=harness.router_pi_agent:PinnedPi; model=$ULTRA ;;
-  B)    agent=harness.router_pi_agent:PinnedPi; model=$LIGHTNING ;;
-  Best) agent=harness.router_pi_agent:RouterPi; model=$ULTRA ;;
-  Judge) agent=harness.router_pi_agent:JudgePi; model=$ULTRA ;;  # tuning only: shows the engines swap
+  A)    agent=harness.router_pi_agent:PinnedPi; model=$FLASH; endpoint=() ;;
+  B)    agent=harness.router_pi_agent:PinnedPi; model=openai/$LIGHTNING; endpoint=("${NVIDIA_ARGS[@]}") ;;
+  Best) agent=harness.router_pi_agent:RouterPi; model=openai/$LIGHTNING; endpoint=("${NVIDIA_ARGS[@]}") ;;
+  Judge) agent=harness.router_pi_agent:JudgePi; model=openai/$LIGHTNING; endpoint=("${NVIDIA_ARGS[@]}") ;;  # tuning only
   *) echo "unknown configuration: $config" >&2; exit 2 ;;
 esac
 
@@ -56,8 +60,7 @@ for task in "$@"; do
   # Harbor names dataset tasks "swe-rebench/<id>"; accept the id with or without that prefix.
   harbor run -d "$DATASET" -i "${DATASET%%/*}/${task#*/}" -a "$agent" \
     --ak max_turns="$MAX_TURNS" --ak version="$PI_VERSION" --ak reasoning_effort=medium \
-    -m "openai/$model" --base-url https://integrate.api.nvidia.com/v1 \
-    --api-key-name NVIDIA_API_KEY --api-format openai_chat_completions \
+    -m "$model" ${endpoint[@]+"${endpoint[@]}"} \
     --ae 'GEMINI_API_KEY=${GEMINI_API_KEY}' ${FORCE_FALLBACK_AFTER:+--ae ROUTER_FORCE_FALLBACK_AFTER=$FORCE_FALLBACK_AFTER} \
     --verifier-timeout-multiplier 3 --agent-setup-timeout-multiplier 3 \
     -o "$JOBS_DIR" --job-name "$job" || true

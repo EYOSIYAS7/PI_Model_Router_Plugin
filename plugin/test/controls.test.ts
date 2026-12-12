@@ -4,7 +4,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { CoreEvent, Engine, StepResult, ToolOutcome, Usage } from "../src/core/router.ts";
 import type { Receipt } from "../src/core/receipt.ts";
-import { ULTRA, LIGHTNING, PRICES, START, run, decisions } from "./helpers.ts";
+// Most tests here start on the top step (runTop, START_TOP_POLICY): they are about the controls and
+// the receipt, not about where a task starts.
+import { ULTRA, LIGHTNING, PRICES, START, START_TOP_POLICY, run, runTop, decisions } from "./helpers.ts";
 
 const EDIT: ToolOutcome = { tool: "edit", isError: false };
 const READ: ToolOutcome = { tool: "read", isError: false };
@@ -24,7 +26,7 @@ const receiptOf = (out: StepResult[]) => out.flatMap((s) => s.records).find((r) 
 const near = (a: number | null, b: number) => assert.ok(a !== null && Math.abs(a - b) < 1e-12, `${a} ≠ ${b}`);
 
 test("/route explains the last five decisions: step, model, thinking, rule, advice and the stay vs switch estimate", async () => {
-	const out = await run([
+	const out = await runTop([
 		...START,
 		...call(ULTRA, [READ]),
 		...call(ULTRA, [READ]),
@@ -36,7 +38,7 @@ test("/route explains the last five decisions: step, model, thinking, rule, advi
 	]);
 	assert.equal(decisions(out).length, 6);
 	const text = out.at(-1)!.text!;
-	assert.match(text, /^Routing is on\. Policy 0\.10\.0, rules engine, pinned step Ultra·on\./);
+	assert.match(text, /^Routing is on\. Policy 0\.11\.0, rules engine, pinned step Flash·on\./);
 	assert.match(text, /6 calls so far; estimated cost \$\d\.\d{4} \(list prices\)/);
 	// The decision for call 7 is shown apart; then d6 back to d2, and d1 is past the five.
 	assert.match(text, /d7 \(for the next call, 7\): Lightning·off/);
@@ -47,9 +49,9 @@ test("/route explains the last five decisions: step, model, thinking, rule, advi
 	const d4 = text.slice(text.indexOf("d4 call 4"), text.indexOf("d3 call 3"));
 	assert.match(d4, /Lightning·off \(nemotron-3\.5-lightning-30b-a3b, thinking off\), switch model\. Rule: follow-advice\./);
 	assert.match(d4, /The rules engine advised Lightning·off \(confidence 0\.6\): edits are succeeding/);
-	assert.match(d4, /list-price estimate: stay on nemotron-3-ultra-550b-a55b \$\d\.\d{4} vs switch to nemotron-3\.5-lightning-30b-a3b \$\d\.\d{4}; over 5 calls/);
+	assert.match(d4, /list-price estimate: stay on gemini-3\.5-flash-lite \$\d\.\d{4} vs switch to nemotron-3\.5-lightning-30b-a3b \$\d\.\d{4}; over 5 calls/);
 	const d2 = text.slice(text.indexOf("d2 call 2"));
-	assert.match(d2, /Ultra·on \(nemotron-3-ultra-550b-a55b, thinking on\), stay\. Rule: start-strong\./);
+	assert.match(d2, /Flash·on \(gemini-3\.5-flash-lite, thinking on\), stay\. Rule: start-step\./);
 	// Nothing to apply, and a route record in the trace.
 	assert.deepEqual(out.at(-1)!.commands, []);
 	assert.equal(out.at(-1)!.records[0].type, "route");
@@ -59,7 +61,7 @@ test("receipt figures follow from the calls: cost split, cache hit rate, model m
 	const usages = [U(10_000, 0, 200), U(1_000, 8_768, 100), U(500, 10_960, 100), U(12_000, 0, 50), U(400, 12_672, 50)];
 	const models = [ULTRA, ULTRA, ULTRA, LIGHTNING, LIGHTNING];
 	const tools = [[READ], [READ], [EDIT], [READ], [READ]];
-	const out = await run([...START, ...usages.flatMap((u, i) => call(models[i], tools[i], u, i * 10)), END]);
+	const out = await runTop([...START, ...usages.flatMap((u, i) => call(models[i], tools[i], u, i * 10)), END]);
 	const r = receiptOf(out);
 	const u = PRICES[ULTRA];
 	const l = PRICES[LIGHTNING];
@@ -71,7 +73,7 @@ test("receipt figures follow from the calls: cost split, cache hit rate, model m
 		{ model: LIGHTNING, calls: 2, share: 0.4 },
 	]);
 	assert.deepEqual(r.stepMix, [
-		{ step: "ultra-on", calls: 3 },
+		{ step: "flash-on", calls: 3 },
 		{ step: "lightning-off", calls: 2 },
 	]);
 	assert.deepEqual(r.switches, { model: 1, effort: 0 });
@@ -89,9 +91,9 @@ test("receipt figures follow from the calls: cost split, cache hit rate, model m
 	const prompts = [10_000, 9_768, 11_460, 12_000, 13_072];
 	near(r.cacheHitRate, (8_768 + 10_960 + 12_672) / prompts.reduce((a, b) => a + b));
 
-	// Pinned to A: the same prompts and outputs at Ultra's prices; Ultra caches the previous call's
-	// prompt in 2,192-token blocks; the first call is cold.
-	const cached = [0, 4 * 2192, 4 * 2192, 5 * 2192, 5 * 2192];
+	// Pinned to A: the same prompts and outputs at Flash-Lite's prices; Gemini's free tier caches
+	// nothing (the policy's block is larger than any prompt), so no call is priced as cached.
+	const cached = [0, 0, 0, 0, 0];
 	const outputs = [200, 100, 100, 50, 50];
 	const pinned = prompts.reduce((s, p, i) => s + (cached[i] * u.cacheRead + (p - cached[i]) * u.input + outputs[i] * u.output) / 1e6, 0);
 	near(r.pinnedToA.usd, pinned);
@@ -102,14 +104,17 @@ test("receipt figures follow from the calls: cost split, cache hit rate, model m
 	// The console text: every cost labelled an estimate.
 	const text = out.at(-1)!.text!;
 	assert.match(text, /All costs are list-price estimates in USD/);
-	assert.match(text, /Model mix: nemotron-3-ultra-550b-a55b 3 \(60%\), nemotron-3\.5-lightning-30b-a3b 2 \(40%\)\./);
+	assert.match(text, /Model mix: gemini-3\.5-flash-lite 3 \(60%\), nemotron-3\.5-lightning-30b-a3b 2 \(40%\)\./);
 	assert.match(text, /Switches: 1 model, 0 thinking-only\./);
-	assert.match(text, /Pinned to A \(nemotron-3-ultra-550b-a55b, thinking on\), estimated: \$\d\.\d{4}; routing saved an estimated \$\d\.\d{4}\./);
+	assert.match(text, /Pinned to A \(gemini-3\.5-flash-lite, thinking on\), estimated: \$\d\.\d{4}; routing saved an estimated \$\d\.\d{4}\./);
 	assert.match(text, /Breaches: none\./);
 });
 
 test("pinned-to-A estimate: a compaction or an idle gap past the cache lifetime makes the next call cold", async () => {
 	const u = PRICES[ULTRA];
+	// The cold-moment logic needs a pinned model that caches: Flash-Lite given a 2,192-token block.
+	const policyText = START_TOP_POLICY.replace("cache_block_tokens: 1000000000", "cache_block_tokens: 2192");
+	assert.notEqual(policyText, START_TOP_POLICY);
 	const out = await run([
 		...START,
 		...call(ULTRA, [READ], U(5_000, 0, 0), 0),
@@ -118,7 +123,7 @@ test("pinned-to-A estimate: a compaction or an idle gap past the cache lifetime 
 		...call(ULTRA, [READ], U(3_000, 0, 0), 3 + 6 * 60), // six minutes idle: past the 5-minute lifetime
 		...call(ULTRA, [READ], U(1_000, 2_192, 0), 3 + 6 * 60 + 5),
 		END,
-	]);
+	], { policyText });
 	const r = receiptOf(out);
 	// Cold, cold (compaction), cold (idle), warm: one 2,192 block of the 3,000-token prompt.
 	near(r.pinnedToA.usd, ((5_000 + 3_000 + 3_000) * u.input + 2_192 * u.cacheRead + (3_192 - 2_192) * u.input) / 1e6);
@@ -130,12 +135,12 @@ test("the engine's own calls are in the cost and the cache hit rate, not in the 
 		consultedAt: ["task_start"],
 		async advise() {
 			return {
-				advice: { step: "ultra-on", confidence: 0.9, reasons: ["test"] },
+				advice: { step: "flash-on", confidence: 0.9, reasons: ["test"] },
 				call: { model: LIGHTNING, usage: U(800, 0, 20), ms: 100 },
 			};
 		},
 	};
-	const out = await run([...START, ...call(ULTRA, [READ], U(1_000, 0, 10)), END], { engine });
+	const out = await runTop([...START, ...call(ULTRA, [READ], U(1_000, 0, 10)), END], { engine });
 	const r = receiptOf(out);
 	const l = PRICES[LIGHTNING];
 	const u = PRICES[ULTRA];
@@ -148,10 +153,10 @@ test("the engine's own calls are in the cost and the cache hit rate, not in the 
 });
 
 test("/route off returns Pi to the pinned step at once; no decision until /route on; the rate limit still holds", async () => {
-	const out = await run([
+	const out = await runTop([
 		...START,
 		...call(ULTRA, [READ]),
-		...call(ULTRA, [EDIT]), // the router decides Ultra·off for call 3 (min-dwell refuses Lightning)
+		...call(ULTRA, [EDIT]), // the router decides Flash·off for call 3 (min-dwell refuses Lightning)
 		ROUTE("off"),
 		...call(ULTRA, [EDIT]),
 		...call(ULTRA, [EDIT]),
@@ -163,13 +168,13 @@ test("/route off returns Pi to the pinned step at once; no decision until /route
 	assert.deepEqual(out[5].commands, [{ type: "set_thinking", on: false }]);
 	const off = out[6];
 	assert.deepEqual(off.commands, [
-		{ type: "set_model", provider: "nvidia", id: ULTRA },
+		{ type: "set_model", provider: "google", id: ULTRA },
 		{ type: "set_thinking", on: true },
 	]);
 	assert.deepEqual(off.records, [
-		{ type: "route", ts: new Date(0).toISOString(), command: "off", routing: "off", step: "ultra-on", afterCall: 2, droppedDecision: "d3" },
+		{ type: "route", ts: new Date(0).toISOString(), command: "off", routing: "off", step: "flash-on", afterCall: 2, droppedDecision: "d3" },
 	]);
-	assert.match(off.text!, /Routing is now off: Pi is on the pinned step Ultra·on .* the decision d3 made for it is dropped/);
+	assert.match(off.text!, /Routing is now off: Pi is on the pinned step Flash·on .* the decision d3 made for it is dropped/);
 	// Calls 3-5: no commands, no decisions.
 	for (const s of out.slice(7, 13)) {
 		assert.deepEqual(s.commands, []);
