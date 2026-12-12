@@ -120,6 +120,10 @@ def collect(job: Path, root: Path, config: str | None = None, task: str | None =
     calls, subtask_calls, session_files = session_calls(trial)
     trace_file = trial / "agent" / "router" / "trace.jsonl"
     trace = read_jsonl(trace_file) if trace_file.exists() else []
+    # The router's end-of-task receipt (cost split, cache hit rate, model mix, switches, breaches, pinned-to-A
+    # estimate): numbers only, written by the plugin next to its trace.
+    receipt_file = trial / "agent" / "router" / "receipt.json"
+    receipt = scrub(json.loads(receipt_file.read_text())) if receipt_file.exists() else None
     loaded = next((r for r in trace if r.get("type") == "loaded"), {})
     kwargs = ((res.get("config") or {}).get("agent") or {}).get("kwargs") or {}
     reward = ((res.get("verifier_result") or {}).get("rewards") or {}).get("reward")
@@ -142,7 +146,13 @@ def collect(job: Path, root: Path, config: str | None = None, task: str | None =
         "env": {k: v for k, v in ((res.get("config") or {}).get("agent") or {}).get("env", {}).items() if k.startswith("ROUTER_")},
         "calls": calls,
         "subtaskCalls": subtask_calls,
-        "sources": {"result": "result.json", "sessions": session_files, "trace": "agent/router/trace.jsonl" if trace else None},
+        "receipt": receipt,
+        "sources": {
+            "result": "result.json",
+            "sessions": session_files,
+            "trace": "agent/router/trace.jsonl" if trace else None,
+            "receipt": "agent/router/receipt.json" if receipt is not None else None,
+        },
     }
     out_run = root / "runs" / tid / f"{cfg}.json"
     out_run.parent.mkdir(parents=True, exist_ok=True)

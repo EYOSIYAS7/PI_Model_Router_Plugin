@@ -8,8 +8,9 @@ RESULTS.md, CLAIMS.md or MEMO.md is here.
 - **The pool changed on the last day.** Until policy 0.10.0 the router chose between Nemotron 3 Ultra and
   Nemotron 3.5 Lightning, both on NVIDIA. On 2026-12-12 the pool became two providers (the tutors' rule): Lightning
   (NVIDIA) and Gemini 3.5 Flash-Lite (Google), with Gemini 3.1 Flash-Lite as the fallback. Ultra is out.
-- **A is Flash-Lite, not Ultra.** Configuration A (the stronger model alone) is now Gemini 3.5 Flash-Lite. That
-  is a weaker baseline than Ultra, so "Best vs A" is not the comparison PREDICTIONS.md was written against.
+- **A is Flash-Lite, not Ultra.** Configuration A (the stronger model alone) is now Gemini 3.5 Flash-Lite. We
+  never ran Ultra and Flash-Lite on the same tasks, so we don't know which is stronger on SWE work; "Best vs A" is
+  not the comparison PREDICTIONS.md was written against.
 - **Flash-Lite's cache was modelled only from 0.12.0.** Policy 0.11.0 assumed Gemini's free tier caches
   nothing, so its estimates (payback, the receipt's pinned-to-A estimate) expected no cached tokens on Flash-Lite
   and came out about 3 times too high on the tuning runs (+240% over 79 Flash-Lite calls). Gemini caches on the
@@ -62,6 +63,15 @@ RESULTS.md, CLAIMS.md or MEMO.md is here.
   tier as much as the model.
 - **n = 5.** Five held-out tasks, one run each per configuration. No figure here carries a confidence interval
   worth the name.
+
+## Predictions and costs
+
+- **PREDICTIONS.md was first committed on 2026-12-10, 07:43 UTC** (`9a8716c`), not at the interim deadline it
+  names (2026-12-09 20:00 UTC). It was committed before any held-out run (the first, held-out B, on 2026-12-12)
+  and has not been edited since; the git history can't show the earlier freeze its text states.
+- **Costs are list prices, not prices paid.** Every run cost $0 (NVIDIA's trial, Gemini's free tier). All costs
+  in RESULTS.md, receipts and estimates are the models' published list prices (`plugin/prices.json`, sources and
+  dates per model); Lightning's from OpenRouter, since NVIDIA publishes none.
 
 ## Tuning
 

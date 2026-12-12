@@ -4,7 +4,7 @@
 
 Held-out tasks: 5 (from `HELDOUT.md`). Configurations: A: Pi pinned to Gemini 3.5 Flash-Lite, thinking on; B: Pi pinned to Nemotron 3.5 Lightning, thinking on; Best: Pi with the router (rules engine).
 
-All costs are **list-price estimates** in USD (`plugin/prices.json`); the NVIDIA trial charged **$0**. Cost counts every call that used tokens: the session's calls (failed attempts too), its sub-tasks' calls and the decision engine's own calls.
+All costs are **list-price estimates** in USD (`plugin/prices.json`). The prices we paid were **$0** (NVIDIA's trial and Gemini's free tier), so cost is shown at each model's published list price instead. Cost counts every call that used tokens: the session's calls (failed attempts too), its sub-tasks' calls and the decision engine's own calls.
 
 | Configuration | Passed | Cost per passed task | of which cached input | uncached input | output | Cache hit rate | Median latency per LLM call | Median wall-clock per task | Switches (model / thinking only) | LLM calls |
 |---|---|---|---|---|---|---|---|---|---|---|
@@ -36,23 +36,23 @@ Reward, estimated cost and LLM calls; each cell links the run file it came from.
 
 Answered calls, failed attempts (a provider refusal or error that Pi retried) and what ended the run.
 
-| Task | Config | Reward | Answered | Failed attempts | Ended by |
-|---|---|---|---|---|---|
-| `nesquena__hermes-webui-330_interface` | A | 0 | 60 | 0 | call cap (max_turns) |
-| `nesquena__hermes-webui-330_interface` | B | 0 | 34 | 0 | agent finished |
-| `nesquena__hermes-webui-330_interface` | Best | 0 | 60 | 3 | call cap (max_turns) |
-| `pyinfra-dev__pyinfra-1679_interface` | A | 1 | 40 | 0 | agent finished |
-| `pyinfra-dev__pyinfra-1679_interface` | B | 0 | 55 | 0 | agent finished |
-| `pyinfra-dev__pyinfra-1679_interface` | Best | 0 | 30 | 0 | agent finished |
-| `copier-org__copier-2646` | A | 0 | 29 | 46 | provider errors (Pi stopped retrying) |
-| `copier-org__copier-2646` | B | 0 | 60 | 0 | call cap (max_turns) |
-| `copier-org__copier-2646` | Best | 1 | 53 | 3 | agent finished |
-| `olofk__fusesoc-776_interface` | A | 0 | 9 | 23 | provider errors (Pi stopped retrying) |
-| `olofk__fusesoc-776_interface` | B | 1 | 37 | 0 | agent finished |
-| `olofk__fusesoc-776_interface` | Best | 1 | 60 | 0 | call cap (max_turns) |
-| `sigma67__ytmusicapi-909_interface` | A | 0 | 59 | 17 | Harbor: AgentTimeoutError |
-| `sigma67__ytmusicapi-909_interface` | B | 0 | 60 | 1 | call cap (max_turns) |
-| `sigma67__ytmusicapi-909_interface` | Best | 0 | 60 | 1 | call cap (max_turns) |
+| Task | Config | Reward | Answered | Failed attempts | Wall-clock | Ended by |
+|---|---|---|---|---|---|---|
+| `nesquena__hermes-webui-330_interface` | A | 0 | 60 | 0 | 1403.0 s | call cap (max_turns) |
+| `nesquena__hermes-webui-330_interface` | B | 0 | 34 | 0 | 204.3 s | agent finished |
+| `nesquena__hermes-webui-330_interface` | Best | 0 | 60 | 3 | 2107.8 s | call cap (max_turns) |
+| `pyinfra-dev__pyinfra-1679_interface` | A | 1 | 40 | 0 | 1104.2 s | agent finished |
+| `pyinfra-dev__pyinfra-1679_interface` | B | 0 | 55 | 0 | 293.7 s | agent finished |
+| `pyinfra-dev__pyinfra-1679_interface` | Best | 0 | 30 | 0 | 163.9 s | agent finished |
+| `copier-org__copier-2646` | A | 0 | 29 | 46 | 1074.3 s | provider errors (Pi stopped retrying) |
+| `copier-org__copier-2646` | B | 0 | 60 | 0 | 269.2 s | call cap (max_turns) |
+| `copier-org__copier-2646` | Best | 1 | 53 | 3 | 555.2 s | agent finished |
+| `olofk__fusesoc-776_interface` | A | 0 | 9 | 23 | 632.5 s | provider errors (Pi stopped retrying) |
+| `olofk__fusesoc-776_interface` | B | 1 | 37 | 0 | 105.0 s | agent finished |
+| `olofk__fusesoc-776_interface` | Best | 1 | 60 | 0 | 297.0 s | call cap (max_turns) |
+| `sigma67__ytmusicapi-909_interface` | A | 0 | 59 | 17 | 3000.0 s | Harbor: AgentTimeoutError |
+| `sigma67__ytmusicapi-909_interface` | B | 0 | 60 | 1 | 293.3 s | call cap (max_turns) |
+| `sigma67__ytmusicapi-909_interface` | Best | 0 | 60 | 1 | 879.6 s | call cap (max_turns) |
 
 ## Calls by model and thinking
 

@@ -4,7 +4,7 @@
 
 Held-out tasks: 2 (from `HELDOUT.md`). Configurations: A: Pi pinned to Gemini 3.5 Flash-Lite, thinking on; B: Pi pinned to Nemotron 3.5 Lightning, thinking on; Best: Pi with the router (rules engine).
 
-All costs are **list-price estimates** in USD (`plugin/prices.json`); the NVIDIA trial charged **$0**. Cost counts every call that used tokens: the session's calls (failed attempts too), its sub-tasks' calls and the decision engine's own calls.
+All costs are **list-price estimates** in USD (`plugin/prices.json`). The prices we paid were **$0** (NVIDIA's trial and Gemini's free tier), so cost is shown at each model's published list price instead. Cost counts every call that used tokens: the session's calls (failed attempts too), its sub-tasks' calls and the decision engine's own calls.
 
 | Configuration | Passed | Cost per passed task | of which cached input | uncached input | output | Cache hit rate | Median latency per LLM call | Median wall-clock per task | Switches (model / thinking only) | LLM calls |
 |---|---|---|---|---|---|---|---|---|---|---|
@@ -33,13 +33,13 @@ Reward, estimated cost and LLM calls; each cell links the run file it came from.
 
 Answered calls, failed attempts (a provider refusal or error that Pi retried) and what ended the run.
 
-| Task | Config | Reward | Answered | Failed attempts | Ended by |
-|---|---|---|---|---|---|
-| `acme__widgets-1` | A | 1 | 2 | 0 | toolUse |
-| `acme__widgets-1` | B | 0 | 2 | 0 | toolUse |
-| `acme__widgets-1` | Best | 1 | 3 | 1 | toolUse |
-| `acme__gadgets-2` | A | error | 1 | 0 | Harbor: AgentTimeoutError |
-| `acme__gadgets-2` | Best | 1 | 1 | 0 | toolUse |
+| Task | Config | Reward | Answered | Failed attempts | Wall-clock | Ended by |
+|---|---|---|---|---|---|---|
+| `acme__widgets-1` | A | 1 | 2 | 0 | 100.0 s | toolUse |
+| `acme__widgets-1` | B | 0 | 2 | 0 | 50.0 s | toolUse |
+| `acme__widgets-1` | Best | 1 | 3 | 1 | 120.0 s | toolUse |
+| `acme__gadgets-2` | A | error | 1 | 0 | 300.0 s | Harbor: AgentTimeoutError |
+| `acme__gadgets-2` | Best | 1 | 1 | 0 | 80.0 s | toolUse |
 
 ## Calls by model and thinking
 

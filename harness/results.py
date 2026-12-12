@@ -198,7 +198,8 @@ def render(root: Path) -> str:
         "",
         f"Held-out tasks: {n} (from `HELDOUT.md`). Configurations: " + "; ".join(LABELS[c] for c in CONFIGS) + ".",
         "",
-        "All costs are **list-price estimates** in USD (`plugin/prices.json`); the NVIDIA trial charged **$0**. "
+        "All costs are **list-price estimates** in USD (`plugin/prices.json`). The prices we paid were **$0** (NVIDIA's "
+        "trial and Gemini's free tier), so cost is shown at each model's published list price instead. "
         "Cost counts every call that used tokens: the session's calls (failed attempts too), its sub-tasks' calls and the "
         "decision engine's own calls.",
         "",
@@ -249,15 +250,15 @@ def render(root: Path) -> str:
         "",
         "Answered calls, failed attempts (a provider refusal or error that Pi retried) and what ended the run.",
         "",
-        "| Task | Config | Reward | Answered | Failed attempts | Ended by |",
-        "|---|---|---|---|---|---|",
+        "| Task | Config | Reward | Answered | Failed attempts | Wall-clock | Ended by |",
+        "|---|---|---|---|---|---|---|",
     ]
     for t in ids:
         for c in CONFIGS:
             r = runs.get((t, c))
             if r:
                 reward = "error" if r.reward is None else f"{r.reward:g}"
-                L.append(f"| `{t}` | {c} | {reward} | {r.calls} | {r.failed} | {r.ended} |")
+                L.append(f"| `{t}` | {c} | {reward} | {r.calls} | {r.failed} | {secs(r.seconds)} | {r.ended} |")
     L += [
         "",
         "## Calls by model and thinking",

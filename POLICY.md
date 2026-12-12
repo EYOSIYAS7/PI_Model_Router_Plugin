@@ -3,6 +3,21 @@
 The routing policy is one file, [`plugin/policy.yaml`](plugin/policy.yaml), version **0.12.0**. This page explains
 it line by line for readers who don't write code.
 
+## At a glance
+
+| What | The rule (details in the rule index below) |
+|---|---|
+| Version | 0.12.0. Every decision record names it. |
+| Allowed models | NVIDIA Nemotron 3.5 Lightning (cheap) and Google Gemini 3.5 Flash-Lite (stronger), each with thinking on or off, except Flash-Lite, which can't turn thinking off. Gemini 3.1 Flash-Lite only as a fallback when a provider keeps refusing. |
+| Cost ceiling per task | $0.40 at list prices (`soft-ceiling`): past it, never a step up unless a floor needs it. $0.60 (`hard-ceiling`): past it, always the cheapest step the floors allow. The task is never stopped. |
+| Latency target | 15 seconds median per call over the last 5 calls (`latency-target`): past it, thinking is not turned on. |
+| Minimum tiers for sensitive paths | `payments/**` and `auth/**`: once touched or named, always Flash-Lite with thinking on, for the rest of the task (`floor-payments`, `floor-auth`). Nothing in the task text can lower them. |
+| Step up | To Flash-Lite with thinking on when the work goes badly: tests fail again after an edit (`s1-failing-tests`), the same lines are edited 3 times (`s2-same-region`), or no successful edit in 8 calls, 15 before the first (`s3-stalled`). |
+| Step down | When the evidence clears (a test passes, an edit succeeds), the floor lifts and the engine's advice applies again: Lightning with thinking off while edits succeed, on while progress is weak. The hard ceiling forces the cheapest step. |
+| No-switch rules | A model change is refused within 3 calls of the last (`min-dwell`), after 4 changes in a task (`switch-cap`), or when it would not pay for itself within 5 calls (`payback`). Floors and the hard ceiling are not held back by them. |
+| Start | Lightning with thinking on until the first real edit (`start-step`). |
+| Off switch | `/route off` in a session, `ROUTER_ROUTING=off` for a run: Pi stays on Flash-Lite with thinking on. |
+
 ## How a decision is made
 
 Before every call to a language model, the router decides which model answers and whether it "thinks" first.

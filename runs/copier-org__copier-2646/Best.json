@@ -858,11 +858,74 @@
   }
  ],
  "subtaskCalls": [],
+ "receipt": {
+  "type": "receipt",
+  "ts": "2026-12-12T12:02:22.801Z",
+  "plugin": "0.12.0",
+  "policyVersion": "0.12.0",
+  "engine": "rules",
+  "basis": "list-price estimate, USD",
+  "calls": 53,
+  "engineCalls": 0,
+  "subtasks": {
+   "count": 0,
+   "calls": 0,
+   "usd": 0
+  },
+  "modelMix": [
+   {
+    "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+    "calls": 28,
+    "share": 0.5283018867924528
+   },
+   {
+    "model": "gemini-3.5-flash-lite",
+    "calls": 25,
+    "share": 0.4716981132075472
+   }
+  ],
+  "stepMix": [
+   {
+    "step": "lightning-on",
+    "calls": 22
+   },
+   {
+    "step": "flash-on",
+    "calls": 25
+   },
+   {
+    "step": "lightning-off",
+    "calls": 6
+   }
+  ],
+  "cost": {
+   "cachedInput": 0.03260492999999999,
+   "uncachedInput": 0.0346164,
+   "output": 0.029604559999999995,
+   "total": 0.09682588999999998,
+   "engine": 0
+  },
+  "cacheHitRate": 0.8573771539329911,
+  "switches": {
+   "model": 5,
+   "effort": 2
+  },
+  "breaches": [],
+  "pinnedToA": {
+   "model": "gemini-3.5-flash-lite",
+   "usd": 0.10667057,
+   "differenceUsd": 0.009844680000000022,
+   "method": "estimate: this run's per-call token counts priced at the pinned model (gemini-3.5-flash-lite, thinking on), cached tokens from its cache blocks (none on Gemini's free tier); it is not a run of configuration A (the pinned model would have taken its own path), the engine's calls are left out, and thinking tokens that the pinned model would add to calls run with thinking off are not counted"
+  },
+  "routingOff": [],
+  "unpricedModels": []
+ },
  "sources": {
   "result": "result.json",
   "sessions": [
    "2026-12-12T11-53-11-093Z_01a26a19-94b4-7213-88de-daeff7dfa4c6.jsonl"
   ],
-  "trace": "agent/router/trace.jsonl"
+  "trace": "agent/router/trace.jsonl",
+  "receipt": "agent/router/receipt.json"
  }
 }
