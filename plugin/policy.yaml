@@ -2,12 +2,13 @@
 # The engine (rules or judge) only advises; this file decides. Read by the router at the start of
 # every Pi session. Every decision record names this version and the id of the rule that fired, so
 # a run can be traced back to the exact policy it used.
-version: "0.11.0"
+version: "0.12.0"
 
 # Models the router may choose from, on two providers (0.11.0: Ultra is out of the pool).
 # cache_block_tokens: the provider caches the prompt in blocks of this size (Lightning measured
-# 2026-12-08, docs/observations/2026-12-08-model-switch-experiment.md). Gemini's free tier caches
-# nothing, so Flash-Lite's block is larger than any prompt: the estimates expect no cached tokens.
+# 2026-12-08, docs/observations/2026-12-08-model-switch-experiment.md; Flash-Lite measured on the
+# 0.11.0 tuning runs, 2026-12-12: cached counts rise in steps of 2,032-2,038 tokens on the free tier.
+# Until 0.11.0 Flash-Lite's block was larger than any prompt, so the estimates expected no cache).
 # requests_per_minute / tokens_per_minute: a model's own rate budget. Google limits each model
 # separately (free tier: 15 requests and 250,000 input tokens a minute, cached tokens included; its
 # token-limit refusal is one Pi does not retry, so the run would end). A model without them shares
@@ -21,12 +22,14 @@ models:
   flash:
     provider: google
     id: gemini-3.5-flash-lite
-    cache_block_tokens: 1000000000
+    cache_block_tokens: 2035
     requests_per_minute: 12
     tokens_per_minute: 200000
 
 # The ladder, weakest step first. "thinking" is the model's reasoning switch: on or off.
 # Changing only the thinking keeps the provider's cache; changing the model starts cold.
+# Flash-Lite has no "off" step (0.12.0): Pi clamps "off" to the model's lowest thinking level
+# ("minimal"), which still thinks, so 0.11.0's flash-off calls went out with thinking on.
 ladder:
   - id: lightning-off
     model: lightning
@@ -34,9 +37,6 @@ ladder:
   - id: lightning-on
     model: lightning
     thinking: on
-  - id: flash-off
-    model: flash
-    thinking: off
   - id: flash-on
     model: flash
     thinking: on

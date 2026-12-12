@@ -66,17 +66,18 @@ test("past the soft ceiling an engine step-up is blocked (rule soft-ceiling); a 
 	);
 	const d = decisions(out);
 	assert.equal(step(d[3]), "lightning-off");
-	// d5 and d6: the advice is Flash·on, the soft ceiling holds Lightning·off.
+	// d5 and d6: the advice is Flash·on, which prefer-effort maps to Lightning·on (its neighbour on the
+	// 0.12.0 ladder); that is still a step up, so the soft ceiling holds Lightning·off.
 	for (const r of [d[4], d[5]]) {
 		assert.equal(step(r), "lightning-off");
 		assert.equal(r.rule, "soft-ceiling");
-		assert.deepEqual(r.blocked, [{ rule: "soft-ceiling", step: "flash-on" }]);
+		assert.deepEqual(r.blocked, [{ rule: "soft-ceiling", step: "lightning-on" }]);
 		assert.equal((r.inputs as { costUsd: number }).costUsd > 0.4, true);
 	}
 	// d7: S1 is raised; the floor wins over the ceiling.
 	assert.equal(step(d[6]), "flash-on");
 	assert.equal(d[6].rule, "s1-failing-tests");
-	assert.deepEqual(d[6].blocked, [{ rule: "soft-ceiling", step: "flash-on" }]);
+	assert.deepEqual(d[6].blocked, [{ rule: "soft-ceiling", step: "lightning-on" }]);
 	const b = recs(out, "breach");
 	assert.equal(b.length, 1);
 	assert.equal(b[0].rule, "soft-ceiling");
@@ -85,12 +86,15 @@ test("past the soft ceiling an engine step-up is blocked (rule soft-ceiling); a 
 });
 
 test("past the soft ceiling the step may still go down", async () => {
-	const engine = scripted((n) => (n <= 3 ? "flash-on" : "flash-off"));
+	const engine = scripted((n) => (n <= 3 ? "flash-on" : "lightning-off"));
 	const out = await run([...start(), ...call(ULTRA, [edit("a.py")], tokens(1_700_000)), ...call(ULTRA), ...call(ULTRA)], { engine });
 	// Past the soft ceiling from call 1; staying on Flash·on is not a step-up, so nothing is blocked.
 	assert.ok(decisions(out).slice(1).every((r) => (r.blocked as unknown[]).length === 0));
-	// The decision for call 4 (Flash·on → Flash·off) goes through.
-	assert.deepEqual(out.at(-1)!.commands, [{ type: "set_thinking", on: false }]);
+	// The decision for call 4 (Flash·on → Lightning·off, after 3 calls on Flash-Lite) goes through.
+	assert.deepEqual(out.at(-1)!.commands, [
+		{ type: "set_model", provider: "nvidia", id: LIGHTNING },
+		{ type: "set_thinking", on: false },
+	]);
 });
 
 test("past the hard ceiling the decision is the cheapest step, even against min-dwell", async () => {
@@ -121,7 +125,7 @@ test("past the hard ceiling with a floor active, the decision is the floor's ste
 	const d = decisions(out);
 	assert.equal(step(d[1]), "flash-on");
 	assert.equal(d[1].rule, "floor-payments");
-	assert.deepEqual(d[1].blocked, [{ rule: "hard-ceiling", step: "flash-off" }]); // prefer-effort mapped the advice first
+	assert.deepEqual(d[1].blocked, [{ rule: "hard-ceiling", step: "flash-on" }]); // prefer-effort mapped the advice (Lightning·on) to Flash·on first
 });
 
 test("no ceiling path ends the task: every call is decided, only model, thinking, wait and Gemini-signing commands", async () => {
@@ -186,7 +190,7 @@ test("a latency breach blocks an effort step-up but not a signal-floor model ste
 });
 
 test("latency never switches the model on its own, and the breach clears when calls speed up", async () => {
-	const engine = scripted((n) => (n <= 3 ? "flash-on" : "flash-off"));
+	const engine = scripted(() => "flash-on"); // Flash-Lite has one step: the advice never asks for a model change
 	let t = 0;
 	const c = (seconds: number) => {
 		const ev = call(ULTRA, t === 0 ? [edit("a.py")] : [], SMALL, t, seconds);

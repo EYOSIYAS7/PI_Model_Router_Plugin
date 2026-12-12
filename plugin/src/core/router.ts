@@ -30,7 +30,7 @@ import {
 	type SwitchEstimate,
 } from "./estimator.ts";
 
-export const PLUGIN_VERSION = "0.11.0";
+export const PLUGIN_VERSION = "0.12.0";
 
 export interface Usage {
 	input: number;
@@ -239,7 +239,7 @@ export const NO_PROGRESS_CALLS = 3;
 
 /**
  * The rules engine names no step: it picks by position on the policy's ladder (`steps`, strongest
- * first). The top step for a signal floor; the second-weakest (on the 0.11.0 ladder Lightning·on) to
+ * first). The top step for a signal floor; the second-weakest (on the 0.12.0 ladder Lightning·on) to
  * read and plan, or when progress is weak; the weakest (Lightning·off) while edits succeed.
  */
 export const rulesEngine: Engine = {

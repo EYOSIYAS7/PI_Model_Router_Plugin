@@ -38,7 +38,7 @@ test("/route explains the last five decisions: step, model, thinking, rule, advi
 	]);
 	assert.equal(decisions(out).length, 6);
 	const text = out.at(-1)!.text!;
-	assert.match(text, /^Routing is on\. Policy 0\.11\.0, rules engine, pinned step Flash·on\./);
+	assert.match(text, /^Routing is on\. Policy 0\.12\.0, rules engine, pinned step Flash·on\./);
 	assert.match(text, /6 calls so far; estimated cost \$\d\.\d{4} \(list prices\)/);
 	// The decision for call 7 is shown apart; then d6 back to d2, and d1 is past the five.
 	assert.match(text, /d7 \(for the next call, 7\): Lightning·off/);
@@ -91,9 +91,9 @@ test("receipt figures follow from the calls: cost split, cache hit rate, model m
 	const prompts = [10_000, 9_768, 11_460, 12_000, 13_072];
 	near(r.cacheHitRate, (8_768 + 10_960 + 12_672) / prompts.reduce((a, b) => a + b));
 
-	// Pinned to A: the same prompts and outputs at Flash-Lite's prices; Gemini's free tier caches
-	// nothing (the policy's block is larger than any prompt), so no call is priced as cached.
-	const cached = [0, 0, 0, 0, 0];
+	// Pinned to A: the same prompts and outputs at Flash-Lite's prices, with its 2,035-token cache block
+	// (0.12.0; measured on the 0.11.0 tuning runs): ⌊previous prompt ÷ 2,035⌋ × 2,035, none on the first call.
+	const cached = [0, 4 * 2_035, 4 * 2_035, 5 * 2_035, 5 * 2_035];
 	const outputs = [200, 100, 100, 50, 50];
 	const pinned = prompts.reduce((s, p, i) => s + (cached[i] * u.cacheRead + (p - cached[i]) * u.input + outputs[i] * u.output) / 1e6, 0);
 	near(r.pinnedToA.usd, pinned);
@@ -112,8 +112,8 @@ test("receipt figures follow from the calls: cost split, cache hit rate, model m
 
 test("pinned-to-A estimate: a compaction or an idle gap past the cache lifetime makes the next call cold", async () => {
 	const u = PRICES[ULTRA];
-	// The cold-moment logic needs a pinned model that caches: Flash-Lite given a 2,192-token block.
-	const policyText = START_TOP_POLICY.replace("cache_block_tokens: 1000000000", "cache_block_tokens: 2192");
+	// Flash-Lite given a 2,192-token block, so the figures below stay round.
+	const policyText = START_TOP_POLICY.replace("cache_block_tokens: 2035", "cache_block_tokens: 2192");
 	assert.notEqual(policyText, START_TOP_POLICY);
 	const out = await run([
 		...START,
@@ -156,7 +156,7 @@ test("/route off returns Pi to the pinned step at once; no decision until /route
 	const out = await runTop([
 		...START,
 		...call(ULTRA, [READ]),
-		...call(ULTRA, [EDIT]), // the router decides Flash·off for call 3 (min-dwell refuses Lightning)
+		...call(ULTRA, [EDIT]), // the router decides Flash·on for call 3 (min-dwell refuses Lightning; Flash-Lite has one step)
 		ROUTE("off"),
 		...call(ULTRA, [EDIT]),
 		...call(ULTRA, [EDIT]),
@@ -165,7 +165,7 @@ test("/route off returns Pi to the pinned step at once; no decision until /route
 		...call(LIGHTNING, [EDIT]),
 		END,
 	]);
-	assert.deepEqual(out[5].commands, [{ type: "set_thinking", on: false }]);
+	assert.deepEqual(out[5].commands, []); // already on Flash·on
 	const off = out[6];
 	assert.deepEqual(off.commands, [
 		{ type: "set_model", provider: "google", id: ULTRA },

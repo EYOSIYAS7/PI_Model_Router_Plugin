@@ -98,7 +98,7 @@ const toLightning: CoreEvent[] = [
 	...ok(3_000, ULTRA, [{ tool: "edit", isError: false, path: "src/graph.py" }]),
 ];
 
-test("Lightning refused with no floor: the next attempt goes to the top model (Flash-Lite), same thinking", async () => {
+test("Lightning refused with no floor: the next attempt goes to the top model (Flash-Lite), on its step with the same thinking, else its top step", async () => {
 	const r = router();
 	const before = await feed(r, toLightning);
 	assert.deepEqual(before.at(-1)!.commands, [
@@ -106,20 +106,21 @@ test("Lightning refused with no floor: the next attempt goes to the top model (F
 		{ type: "set_thinking", on: false },
 	]);
 	const out = await feed(r, refusedAttempt(5_000, LIGHTNING));
+	// Flash-Lite has no thinking-off step (0.12.0), so Lightning·off's refusal goes to Flash·on.
 	assert.deepEqual(out[2].commands, [
 		{ type: "set_model", provider: "google", id: ULTRA },
-		{ type: "set_thinking", on: false },
+		{ type: "set_thinking", on: true },
 	]);
 	const [fb] = fallbacks(out);
 	assert.equal(fb.action, "switch");
-	assert.deepEqual(fb.to, { step: "flash-off", model: ULTRA });
+	assert.deepEqual(fb.to, { step: "flash-on", model: ULTRA });
 	// The retry is served by Flash-Lite: the decision record says why.
 	const after = await feed(r, ok(8_000, ULTRA));
 	const [d] = decisions(after);
 	assert.equal(d.rule, "fallback");
-	assert.equal((d.decision as any).step, "flash-off");
+	assert.equal((d.decision as any).step, "flash-on");
 	assert.equal(d.applied, true);
-	assert.deepEqual(d.fallback, { from: "lightning-off", rule: "follow-advice", reason: "Lightning·off refused: the next attempt goes to Flash·off" });
+	assert.deepEqual(d.fallback, { from: "lightning-off", rule: "follow-advice", reason: "Lightning·off refused: the next attempt goes to Flash·on" });
 });
 
 test("Lightning refused with a band that excludes the top model (hard ceiling): wait, no switch, one record", async () => {

@@ -2,10 +2,16 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
-import type { CoreEvent, Engine } from "../src/core/router.ts";
+import type { CoreEvent, Engine, RouterOptions } from "../src/core/router.ts";
 // Sessions start on the top step here (runTop, START_TOP_POLICY): these tests are about pricing and
 // the no-switch rules, not where a task starts.
-import { START_TOP_POLICY as POLICY, PRICES, ULTRA, LIGHTNING, START, runTop as run, decisions } from "./helpers.ts";
+import { START_TOP_POLICY, PRICES, ULTRA, LIGHTNING, START, runTop, decisions } from "./helpers.ts";
+
+// prefer-effort off (within_steps: 0): on the 0.12.0 ladder Lightning·on and Flash·on are neighbours, so
+// prefer-effort would keep every engine step-up to Flash on Lightning·on before the no-switch rules see it.
+// These tests are about the no-switch rules; prefer-effort has its own tests (router.test.ts).
+const POLICY = START_TOP_POLICY.replace("within_steps: 1", "within_steps: 0");
+const run = (events: CoreEvent[], extra: Partial<RouterOptions> = {}) => runTop(events, { policyText: POLICY, ...extra });
 
 const EDIT = { tool: "edit", isError: false };
 const MIN = 60_000;
@@ -63,11 +69,11 @@ test("every decision after the first call holds stay and switch estimates, label
 	}
 });
 
-test("a warm prefix gives the block-quantised cached estimate (Lightning B = 2,112); Flash-Lite on the free tier caches nothing", async () => {
+test("a warm prefix gives the block-quantised cached estimate (Lightning B = 2,112, Flash-Lite B = 2,035)", async () => {
 	const d = decisions(await run(TO_LIGHTNING));
-	// Decided after call 3 (Flash-Lite, prompt 6,000): its block (10⁹) is larger than any prompt: 0.
+	// Decided after call 3 (Flash-Lite, prompt 6,000): ⌊6,000 / 2,035⌋ × 2,035 = 4,070 (0.12.0; 0 until 0.11.0).
 	assert.equal(est(d[3]).stay!.model, ULTRA);
-	assert.equal(est(d[3]).stay!.expectedCached, 0);
+	assert.equal(est(d[3]).stay!.expectedCached, 4070);
 	// Decided after call 5 (Lightning, prompt 200 + 6,336 = 6,536): ⌊6,536 / 2,112⌋ × 2,112 = 6,336.
 	assert.equal(est(d[5]).stay!.model, LIGHTNING);
 	assert.equal(est(d[5]).stay!.expectedCached, 6336);
@@ -131,7 +137,7 @@ test("min-dwell: a model change after fewer than 3 calls on the model is refused
 	const d = decisions(await run([...START, call(ULTRA, 1700, 0, 100), call(ULTRA, 6000, 0, 300, [EDIT]), call(ULTRA, 2000, 4384, 100)]));
 	assert.equal(d[2].rule, "min-dwell");
 	assert.deepEqual(d[2].refused, { step: "lightning-off", rule: "min-dwell" });
-	assert.equal(stepOf(d[2]), "flash-off"); // stays on Ultra, on its step nearest Lightning·off
+	assert.equal(stepOf(d[2]), "flash-on"); // stays on Flash-Lite, on its only step
 });
 
 test("switch-cap: no more model changes once the cap is reached, even at a cold moment", async () => {

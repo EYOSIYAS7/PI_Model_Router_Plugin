@@ -95,9 +95,9 @@ test("S1 lifts after a passing test run; the step-down that follows still obeys 
 	assert.equal(lifted.length, 1);
 	assert.equal(lifted[0].id, "s1-failing-tests");
 	assert.equal(lifted[0].reason, "a test run passed");
-	// Call 8: the advice is Lightning·off, but only 2 calls on Ultra since the switch: min-dwell
-	// refuses the model change, so only the thinking goes off.
-	assert.equal(step(d[7]), "flash-off");
+	// Call 8: the advice is Lightning·off, but only 2 calls on Flash-Lite since the switch: min-dwell
+	// refuses the model change, so it stays on Flash·on (Flash-Lite has no thinking-off step).
+	assert.equal(step(d[7]), "flash-on");
 	assert.equal(d[7].rule, "min-dwell");
 	assert.deepEqual(d[7].floors, []);
 	assert.ok(d.slice(8).some((r) => step(r) === "lightning-off"), d.map(step).join(","));

@@ -141,7 +141,7 @@ test("the judge is consulted at sub-task start, on the spec, and its call is cou
 		now: () => 0,
 		complete: async (_s, user) => {
 			seen.push(user);
-			return { text: '{"step": "flash-off", "confidence": 0.7, "reason": "tests"}', usage: { input: 300, output: 20, cacheRead: 0, cacheWrite: 0 } };
+			return { text: '{"step": "flash-on", "confidence": 0.7, "reason": "tests"}', usage: { input: 300, output: 20, cacheRead: 0, cacheWrite: 0 } };
 		},
 	});
 	const r = router({ engine });
@@ -150,7 +150,7 @@ test("the judge is consulted at sub-task start, on the spec, and its call is cou
 	assert.equal(seen.length, 2); // task start, sub-task start
 	assert.ok(seen[1].includes("subtask_start") && seen[1].includes(SPEC.done_when));
 	assert.ok(out.records.some((x) => x.type === "engine_call" && x.point === "subtask_start"));
-	assert.ok(out.subtask?.ok && out.subtask.seed.step === "flash-off");
+	assert.ok(out.subtask?.ok && out.subtask.seed.step === "flash-on");
 });
 
 test("the parent's receipt and totals include the child's usage; the sub-task record has spec, decision and child usage", async () => {

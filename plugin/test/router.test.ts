@@ -32,7 +32,7 @@ const always = (s: string): Engine => ({
 test("first record proves the plugin loaded; the task starts on Lightning·on (start-step), decided when the task arrives", async () => {
 	const [start, task] = await run(START);
 	assert.equal(start.records[0].type, "loaded");
-	assert.equal(start.records[0].policyVersion, "0.11.0");
+	assert.equal(start.records[0].policyVersion, "0.12.0");
 	assert.equal(start.records[0].engine, "rules");
 	assert.equal(start.records[0].pinned, "flash-on");
 	assert.deepEqual(task.commands, SET_LIGHTNING_ON);
@@ -96,18 +96,18 @@ test("rules engine: a failed command, or 3 calls without an edit, steps up to Li
 });
 
 test("prefer-effort: advice one step away on the other model becomes an effort change on this one", async () => {
-	// From Lightning·off, advice Flash·off (one step above Lightning·on): change only the thinking.
-	const out = await run([...START, turn(LIGHTNING, [EDIT]), turn(LIGHTNING), turn(LIGHTNING)], { engine: inTurn("lightning-off", "lightning-off", "flash-off") });
+	// From Lightning·off, advice Flash·on (one step above Lightning·on): change only the thinking.
+	const out = await run([...START, turn(LIGHTNING, [EDIT]), turn(LIGHTNING), turn(LIGHTNING)], { engine: inTurn("lightning-off", "lightning-off", "flash-on") });
 	const d = decisions(out);
 	assert.equal(step(d[1]), "lightning-off");
 	assert.equal(step(d[2]), "lightning-on");
 	assert.equal(d[2].rule, "prefer-effort");
 	assert.deepEqual(out[3].commands, [{ type: "set_thinking", on: true }]);
-	assert.equal((d[2].advice as { step: string }).step, "flash-off"); // the advice stays on record
+	assert.equal((d[2].advice as { step: string }).step, "flash-on"); // the advice stays on record
 });
 
 test("prefer-effort does not hold when the nearest step on this model is too far: the model switches", async () => {
-	// Start on Flash·on (START_TOP_POLICY): advice Lightning·off is two steps below Flash·off.
+	// Start on Flash·on (START_TOP_POLICY): advice Lightning·off is two steps below Flash·on.
 	const out = await runTop([...START, turn(ULTRA), turn(ULTRA), turn(ULTRA, [EDIT]), turn(LIGHTNING)], {
 		engine: always("lightning-off"),
 	});
@@ -158,7 +158,7 @@ test("agent end closes the trace with the decision ids", async () => {
 test("an unreadable policy pins the session to the fallback model, with the error in the first record", async () => {
 	const bad = [
 		"models: {}",
-		POLICY.replace('version: "0.11.0"', ""),
+		POLICY.replace('version: "0.12.0"', ""),
 		POLICY + "\nsurprise: 1\n",
 		POLICY.replace("- id: follow-advice", "- id: follow-the-vibes"),
 		POLICY.replace("within_steps: 1", "within_steps: -1"),
