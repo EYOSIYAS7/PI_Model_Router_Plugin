@@ -62,6 +62,23 @@ class Task:
         self.trace_paths = sorted(p.relative_to(root) for p in (root / "traces" / tid).glob(f"{cfg}.*jsonl")) if (root / "traces" / tid).exists() else []
         answered = [c for c in run.get("calls", []) if c.get("stopReason") not in ("error", "aborted")]
         self.calls = len(answered)
+        self.failed = sum(1 for c in run.get("calls", []) if c.get("stopReason") == "error")
+        last = (run.get("calls") or [{}])[-1].get("stopReason")
+        if self.exception:
+            self.ended = f"Harbor: {self.exception}"
+        elif last == "aborted":
+            self.ended = "call cap (max_turns)"
+        elif last == "error":
+            self.ended = "provider errors (Pi stopped retrying)"
+        elif last == "stop":
+            self.ended = "agent finished"
+        else:
+            self.ended = str(last)
+        # Answered calls by model and thinking level (Pi's thinkingLevel: "off" or the effort it sent).
+        self.mix: dict = {}
+        for c in answered:
+            k = (c.get("model", "?").split("/")[-1], c.get("thinkingLevel") or "?")
+            self.mix[k] = self.mix.get(k, 0) + 1
         self.subtask_calls = len(run.get("subtaskCalls", []))
         # Everything that used tokens: the session's calls (failed attempts too), the sub-tasks' calls,
         # and the engine's own calls (the judge's, from the traces).
@@ -226,6 +243,53 @@ def render(root: Path) -> str:
             reward = "error" if r.reward is None else f"{r.reward:g}"
             cells.append(f"[{reward}, {usd(r.cost)}, {r.calls} call{'' if r.calls == 1 else 's'}]({r.run_path.as_posix()})")
         L.append(f"| `{t}` | " + " | ".join(cells) + " |")
+    L += [
+        "",
+        "## How each run ended",
+        "",
+        "Answered calls, failed attempts (a provider refusal or error that Pi retried) and what ended the run.",
+        "",
+        "| Task | Config | Reward | Answered | Failed attempts | Ended by |",
+        "|---|---|---|---|---|---|",
+    ]
+    for t in ids:
+        for c in CONFIGS:
+            r = runs.get((t, c))
+            if r:
+                reward = "error" if r.reward is None else f"{r.reward:g}"
+                L.append(f"| `{t}` | {c} | {reward} | {r.calls} | {r.failed} | {r.ended} |")
+    L += [
+        "",
+        "## Calls by model and thinking",
+        "",
+        "Answered calls of all held-out runs, by the model that answered and the thinking level Pi sent "
+        "(every configuration runs Pi with `reasoning_effort=medium`; \"off\" is thinking off).",
+        "",
+        "| Configuration | Model | Thinking | Calls |",
+        "|---|---|---|---|",
+    ]
+    for c in CONFIGS:
+        mix: dict = {}
+        for t in ids:
+            r = runs.get((t, c))
+            for k, v in (r.mix if r else {}).items():
+                mix[k] = mix.get(k, 0) + v
+        for (m, lvl), v in sorted(mix.items(), key=lambda kv: -kv[1]):
+            L.append(f"| {c} | {m} | {lvl} | {v} |")
+    try:
+        from estimates import render as estimates_table
+        est = estimates_table(root)
+    except Exception as e:  # the table is extra: a trace it cannot read must not block RESULTS.md
+        est = f"(not available: {e})\n"
+    L += [
+        "",
+        "## Switch economics",
+        "",
+        "Best's list-price estimate for each decided call (made before the call: stay on the model, or switch) against "
+        "the usage the provider then reported, priced the same way (`harness/estimates.py`).",
+        "",
+        est.rstrip("\n"),
+    ]
     L += ["", "## Sources", ""]
     for t in ids:
         for c in CONFIGS:

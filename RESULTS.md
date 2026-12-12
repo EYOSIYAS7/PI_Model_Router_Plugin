@@ -32,6 +32,57 @@ Reward, estimated cost and LLM calls; each cell links the run file it came from.
 | `olofk__fusesoc-776_interface` | [0, $0.0224, 9 calls](runs/olofk__fusesoc-776_interface/A.json) | [1, $0.0231, 37 calls](runs/olofk__fusesoc-776_interface/B.json) | [1, $0.0913, 60 calls](runs/olofk__fusesoc-776_interface/Best.json) |
 | `sigma67__ytmusicapi-909_interface` | [0, $0.3742, 59 calls](runs/sigma67__ytmusicapi-909_interface/A.json) | [0, $0.0483, 60 calls](runs/sigma67__ytmusicapi-909_interface/B.json) | [0, $0.1929, 60 calls](runs/sigma67__ytmusicapi-909_interface/Best.json) |
 
+## How each run ended
+
+Answered calls, failed attempts (a provider refusal or error that Pi retried) and what ended the run.
+
+| Task | Config | Reward | Answered | Failed attempts | Ended by |
+|---|---|---|---|---|---|
+| `nesquena__hermes-webui-330_interface` | A | 0 | 60 | 0 | call cap (max_turns) |
+| `nesquena__hermes-webui-330_interface` | B | 0 | 34 | 0 | agent finished |
+| `nesquena__hermes-webui-330_interface` | Best | 0 | 60 | 3 | call cap (max_turns) |
+| `pyinfra-dev__pyinfra-1679_interface` | A | 1 | 40 | 0 | agent finished |
+| `pyinfra-dev__pyinfra-1679_interface` | B | 0 | 55 | 0 | agent finished |
+| `pyinfra-dev__pyinfra-1679_interface` | Best | 0 | 30 | 0 | agent finished |
+| `copier-org__copier-2646` | A | 0 | 29 | 46 | provider errors (Pi stopped retrying) |
+| `copier-org__copier-2646` | B | 0 | 60 | 0 | call cap (max_turns) |
+| `copier-org__copier-2646` | Best | 1 | 53 | 3 | agent finished |
+| `olofk__fusesoc-776_interface` | A | 0 | 9 | 23 | provider errors (Pi stopped retrying) |
+| `olofk__fusesoc-776_interface` | B | 1 | 37 | 0 | agent finished |
+| `olofk__fusesoc-776_interface` | Best | 1 | 60 | 0 | call cap (max_turns) |
+| `sigma67__ytmusicapi-909_interface` | A | 0 | 59 | 17 | Harbor: AgentTimeoutError |
+| `sigma67__ytmusicapi-909_interface` | B | 0 | 60 | 1 | call cap (max_turns) |
+| `sigma67__ytmusicapi-909_interface` | Best | 0 | 60 | 1 | call cap (max_turns) |
+
+## Calls by model and thinking
+
+Answered calls of all held-out runs, by the model that answered and the thinking level Pi sent (every configuration runs Pi with `reasoning_effort=medium`; "off" is thinking off).
+
+| Configuration | Model | Thinking | Calls |
+|---|---|---|---|
+| A | gemini-3.5-flash-lite | medium | 197 |
+| B | nemotron-3.5-lightning-30b-a3b | medium | 246 |
+| Best | gemini-3.5-flash-lite | medium | 123 |
+| Best | nemotron-3.5-lightning-30b-a3b | medium | 111 |
+| Best | nemotron-3.5-lightning-30b-a3b | off | 29 |
+
+## Switch economics
+
+Best's list-price estimate for each decided call (made before the call: stay on the model, or switch) against the usage the provider then reported, priced the same way (`harness/estimates.py`).
+
+| Task | Calls compared (stay / switch) | Estimated | Reported | Error | Cached tokens expected / reported | Prompt tokens expected / reported |
+|---|---|---|---|---|---|---|
+| nesquena__hermes-webui-330_interface | 60 (55 / 5) | $0.2551 | $0.2757 | -7% | 4,661,184 / 4,645,498 | 4,977,825 / 4,946,524 |
+| pyinfra-dev__pyinfra-1679_interface | 29 (28 / 1) | $0.0245 | $0.0249 | -2% | 417,329 / 421,485 | 479,520 / 494,915 |
+| copier-org__copier-2646 | 52 (47 / 5) | $0.0985 | $0.0967 | +2% | 1,010,592 / 1,086,831 | 1,234,651 / 1,265,404 |
+| olofk__fusesoc-776_interface | 60 (55 / 5) | $0.1012 | $0.0911 | +11% | 1,281,643 / 1,326,798 | 1,498,718 / 1,481,025 |
+| sigma67__ytmusicapi-909_interface | 60 (55 / 5) | $0.1857 | $0.1928 | -4% | 2,550,944 / 2,590,170 | 2,939,884 / 2,912,756 |
+| **All** | 261 (240 / 21) | $0.6650 | $0.6812 | -2% | 9,921,692 / 10,070,782 | 11,130,598 / 11,100,624 |
+| all, gemini-3.5-flash-lite | 126 (113 / 13) | $0.5364 | $0.5563 | -4% | 6,878,300 / 6,839,422 | 7,527,456 / 7,463,832 |
+| all, nemotron-3.5-lightning-30b-a3b | 135 (127 / 8) | $0.1287 | $0.1249 | +3% | 3,043,392 / 3,231,360 | 3,603,142 / 3,636,792 |
+| all, stay estimates | 240 (240 / 0) | $0.4874 | $0.6051 | -19% | 9,921,692 / 9,533,024 | 10,254,358 / 10,242,755 |
+| all, switch estimates | 21 (0 / 21) | $0.1776 | $0.0761 | +133% | 0 / 537,758 | 876,240 / 857,869 |
+
 ## Sources
 
 - `nesquena__hermes-webui-330_interface` A: `runs/nesquena__hermes-webui-330_interface/A.json` (Pi 1.8.0, max_turns 60); `traces/nesquena__hermes-webui-330_interface/A.jsonl`

@@ -29,6 +29,42 @@ Reward, estimated cost and LLM calls; each cell links the run file it came from.
 | `acme__widgets-1` | [1, $0.0008, 2 calls](runs/acme__widgets-1/A.json) | [0, $0.0001, 2 calls](runs/acme__widgets-1/B.json) | [1, $0.0007, 3 calls](runs/acme__widgets-1/Best.json) |
 | `acme__gadgets-2` | [error, $0.0004, 1 call](runs/acme__gadgets-2/A.json) | missing | [1, $0.0002, 1 call](runs/acme__gadgets-2/Best.json) |
 
+## How each run ended
+
+Answered calls, failed attempts (a provider refusal or error that Pi retried) and what ended the run.
+
+| Task | Config | Reward | Answered | Failed attempts | Ended by |
+|---|---|---|---|---|---|
+| `acme__widgets-1` | A | 1 | 2 | 0 | toolUse |
+| `acme__widgets-1` | B | 0 | 2 | 0 | toolUse |
+| `acme__widgets-1` | Best | 1 | 3 | 1 | toolUse |
+| `acme__gadgets-2` | A | error | 1 | 0 | Harbor: AgentTimeoutError |
+| `acme__gadgets-2` | Best | 1 | 1 | 0 | toolUse |
+
+## Calls by model and thinking
+
+Answered calls of all held-out runs, by the model that answered and the thinking level Pi sent (every configuration runs Pi with `reasoning_effort=medium`; "off" is thinking off).
+
+| Configuration | Model | Thinking | Calls |
+|---|---|---|---|
+| A | nemotron-3-ultra-550b-a55b | medium | 3 |
+| B | nemotron-3.5-lightning-30b-a3b | medium | 2 |
+| Best | nemotron-3-ultra-550b-a55b | medium | 2 |
+| Best | nemotron-3.5-lightning-30b-a3b | off | 1 |
+| Best | nemotron-3.5-lightning-30b-a3b | medium | 1 |
+
+## Switch economics
+
+Best's list-price estimate for each decided call (made before the call: stay on the model, or switch) against the usage the provider then reported, priced the same way (`harness/estimates.py`).
+
+| Task | Calls compared (stay / switch) | Estimated | Reported | Error | Cached tokens expected / reported | Prompt tokens expected / reported |
+|---|---|---|---|---|---|---|
+| acme__widgets-1 | 0 | | | | | |
+| acme__gadgets-2 | no trace | | | | | |
+| **All** | 0 | | | | | |
+| all, stay estimates | 0 | | | | | |
+| all, switch estimates | 0 | | | | | |
+
 ## Sources
 
 - `acme__widgets-1` A: `runs/acme__widgets-1/A.json` (Pi 1.8.0, max_turns 60); no trace

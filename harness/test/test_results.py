@@ -34,7 +34,7 @@ class ResultsTest(unittest.TestCase):
         self.assertIn("- `runs/acme__tuning-9/A.json`", self.text.split("## Left out")[1])
 
     def test_every_per_task_figure_links_its_run_file(self):
-        rows = [l for l in self.text.split("## Per task")[1].split("## Sources")[0].splitlines() if l.startswith("| `")]
+        rows = [l for l in self.text.split("## Per task")[1].split("## How each run ended")[0].splitlines() if l.startswith("| `")]
         self.assertEqual(len(rows), 2)
         for row in rows:
             for cell in row.split("|")[2:-1]:
