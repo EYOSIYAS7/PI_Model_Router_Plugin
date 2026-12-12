@@ -1,0 +1,7 @@
+# GitHub language statistics (Linguist): count the plugin and harness code, not run data or notes.
+runs/** linguist-generated
+traces/** linguist-generated
+harness/test/fixtures/** linguist-generated
+interim/** linguist-documentation
+docs/** linguist-documentation
+.scratch/** linguist-documentation
