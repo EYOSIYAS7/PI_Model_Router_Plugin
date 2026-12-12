@@ -1,4 +1,4 @@
-# Handoff: Saturday late morning (2026-12-12, written ~10:30 EAT)
+# Handoff: Saturday late morning (2026-12-12, written ~10:05 EAT, updated ~10:15)
 
 Continues `handoff-2026-12-12-morning.md` (read it for the pool table, the Gemini limits and the layout
 notes it points to). Final due **today 20:00 UTC (23:00 EAT)**; aim to finish by ~21:00 EAT.
@@ -8,14 +8,22 @@ notes it points to). Final due **today 20:00 UTC (23:00 EAT)**; aim to finish by
 1. **Pool: go.** A = `gemini-3.5-flash-lite` (Google), B = `nvidia/nemotron-3.5-lightning-30b-a3b`
    (NVIDIA), backup on a Gemini 429 = `gemini-3.1-flash-lite`, **Ultra out**. Best starts on Lightning and
    steps up to Flash-Lite.
-2. **Held-out B runs started at 09:52 EAT on policy 0.10.0** (user's go). With routing off the plugin uses
+2. **Held-out B runs started at 09:52 EAT on policy 0.10.0** (user's go), then stopped (below). With routing off the plugin uses
    only the policy's version string and the NVIDIA `rate_limit` (`router.ts` `provider_response` branch);
    no decision, no model change, no fallback (`call_failed` branch returns when `!on`), no `delegate` tool
    (`pi-adapter.ts`, `if (routing && !seed)`). So B on 0.10.0 = B on 0.11.0 **provided** 0.11.0 keeps
    `rate_limit.requests_per_minute: 30` and the routing-off path unchanged. Add a test that pins that
    (no set_model, no fallback, no delegate when routing is off). Disclose the label in KNOWN_GAPS.
-   - Log: `~/Documents/week1/harbor-jobs/heldout-B.log`. At 10:30: hermes-webui-330 done (34 calls,
-     collected into runs/ and traces/, uncommitted), pyinfra-1679 running. Do not touch its processes.
+   - **B was stopped by the user at ~10:10 EAT**, partway through. Log:
+     `~/Documents/week1/harbor-jobs/heldout-B.log`. State:
+     - hermes-webui-330: done, 34 calls, reward 0.0, in runs/ and traces/ (uncommitted)
+     - pyinfra-1679: done, 55 calls, reward 0.0, in runs/ and traces/ (uncommitted)
+     - copier-2646: stopped ~2 min in, no result; partial job folder in harbor-jobs (`run.sh` moves it
+       aside on a rerun). Harbor removed its trial container.
+     - fusesoc-776, ytmusicapi-909: not started
+     - Nothing running in the background. NVIDIA ledger 702/1,500.
+   - The user hasn't said why or what B should do next: **ask before restarting it.** Re-running the same
+     command skips the two finished tasks and resumes at copier-2646.
 3. **Scope cut:** the morning note's router step 3 (full 429/503/413 handling matrix, router-level daily
    Gemini count) is **dropped**. Half the grade is Results integrity + Calibrated claims; all 15 runs
    with consistent figures matter more than router polish. The Gemini daily count goes in `quota.py`.
