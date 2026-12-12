@@ -343,8 +343,12 @@ export default function routerExtension(pi: any): void {
 	// Last hook before a request is sent (retries included): the rate limit holds the request here.
 	pi.on("before_provider_request", async (e: any, ctx: any) => {
 		const p = e.payload ?? {};
+		// NVIDIA: chat_template_kwargs.enable_thinking. Gemini (Pi's google provider): config.thinkingConfig,
+		// with includeThoughts: true when on, and a zero budget or the lowest level when off.
 		const flag = p.chat_template_kwargs?.enable_thinking;
-		const sent = { model: typeof p.model === "string" ? p.model : null, thinking: typeof flag === "boolean" ? flag : null };
+		const gemini = p.config?.thinkingConfig ?? p.generationConfig?.thinkingConfig;
+		const thinking = typeof flag === "boolean" ? flag : gemini && typeof gemini === "object" ? gemini.includeThoughts === true : null;
+		const sent = { model: typeof p.model === "string" ? p.model : null, thinking };
 		let promptChars = 0;
 		try {
 			promptChars = JSON.stringify(p).length;

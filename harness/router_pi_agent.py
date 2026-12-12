@@ -96,8 +96,9 @@ class PinnedPi(Pi):
         # Without models.json (A: the built-in google provider) Harbor doesn't point Pi at its config
         # dir, so Pi would miss settings.json (PI_RETRIES). Point it there for the Pi run, as Harbor
         # does for B and Best, so all three retry alike.
+        # In the command text (not env) so that the trial log shows it.
         if "pi --print" in command and f"{_PI_CONFIG_DIR_ENV}=" not in command:
-            env = {**(env or {}), _PI_CONFIG_DIR_ENV: _REMOTE_PI_CONFIG_DIR.as_posix()}
+            command = command.replace("pi --print", f"{_PI_CONFIG_DIR_ENV}={shlex.quote(_REMOTE_PI_CONFIG_DIR.as_posix())} pi --print", 1)
         return await super().exec_as_agent(environment, command, env=env, cwd=cwd, timeout_sec=timeout_sec)
 
     async def install(self, environment) -> None:
