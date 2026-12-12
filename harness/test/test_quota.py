@@ -49,5 +49,16 @@ class GeminiGuardTest(unittest.TestCase):
             quota.GEMINI_DAILY_LIMIT, quota.GEMINI_RESERVE = old
 
 
+class GeminiKeyTest(unittest.TestCase):
+    def test_each_key_counts_only_its_own_calls(self):
+        now = datetime(2026, 12, 12, 10, 0, tzinfo=timezone.utc)
+        lines = [
+            entry("2026-12-12T09:00:00+00:00", {"gemini-3.5-flash-lite": 50}),  # before the label: first key
+            json.dumps({"ts": "2026-12-12T09:30:00+00:00", "job": "y", "calls": {"gemini-3.5-flash-lite": 7}, "geminiKey": "second"}),
+        ]
+        self.assertEqual(quota.gemini_today(lines, now)["gemini-3.5-flash-lite"], 50)
+        self.assertEqual(quota.gemini_today(lines, now, "second")["gemini-3.5-flash-lite"], 7)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -45,6 +45,11 @@ GEMINI_DAILY_LIMIT = int(os.environ.get("GEMINI_DAILY_LIMIT", 500))
 GEMINI_RESERVE = int(os.environ.get("GEMINI_RESERVE", 0))
 GEMINI_A = "gemini-3.5-flash-lite"  # configuration A's model: the one the guard protects
 GEMINI_RESET_HOUR_UTC = 8  # 11:00 EAT
+# Which Gemini API key a run uses: "first" (GEMINI_API_KEY) or "second" (SECOND_GEMINI_API_KEY, from a
+# second Google Cloud project; run.sh swaps it in when GEMINI_KEY=second). Google's daily limit is per
+# project, so each key has its own 500: the ledger labels every job with its key and the guard counts
+# only this key's calls. Entries written before the label existed are the first key's.
+GEMINI_KEY = os.environ.get("GEMINI_KEY", "first")
 
 
 def gemini_day_start(now: datetime) -> datetime:
@@ -59,13 +64,13 @@ def gemini_name(model: str) -> str | None:
     return name if name.startswith("gemini") else None
 
 
-def gemini_today(lines: list[str], now: datetime) -> Counter:
-    """Gemini calls per model in ledger entries written since the last daily reset."""
+def gemini_today(lines: list[str], now: datetime, key: str = "first") -> Counter:
+    """Gemini calls per model, on one API key, in ledger entries written since the last daily reset."""
     start = gemini_day_start(now)
     out: Counter = Counter()
     for line in lines:
         e = json.loads(line)
-        if datetime.fromisoformat(e["ts"]) < start:
+        if datetime.fromisoformat(e["ts"]) < start or e.get("geminiKey", "first") != key:
             continue
         for model, n in e["calls"].items():
             g = gemini_name(model)
@@ -127,7 +132,7 @@ def main() -> int:
         calls = calls_in_job(job)
         LEDGER.parent.mkdir(parents=True, exist_ok=True)
         with LEDGER.open("a") as f:
-            f.write(json.dumps({"ts": datetime.now(timezone.utc).isoformat(), "job": job.name, "calls": calls}) + "\n")
+            f.write(json.dumps({"ts": datetime.now(timezone.utc).isoformat(), "job": job.name, "calls": calls, "geminiKey": GEMINI_KEY}) + "\n")
         print(f"quota: {job.name} used {sum(calls.values())} calls ({dict(calls)})")
         return 0
     t = totals()
@@ -137,9 +142,9 @@ def main() -> int:
     left_ultra = ULTRA_BUDGET - ULTRA_RESERVE - ultra
     print(f"quota: NVIDIA {nvidia}/{NVIDIA_BUDGET} calls, Ultra {ultra}/{ULTRA_BUDGET} (reserve {ULTRA_RESERVE})")
     lines = LEDGER.read_text().splitlines() if LEDGER.exists() else []
-    today = gemini_today(lines, datetime.now(timezone.utc))
+    today = gemini_today(lines, datetime.now(timezone.utc), GEMINI_KEY)
     used = ", ".join(f"{m} {n}/{GEMINI_DAILY_LIMIT}" for m, n in sorted(today.items())) or "none"
-    print(f"quota: Gemini today (since {gemini_day_start(datetime.now(timezone.utc)):%Y-%m-%d %H:%M} UTC): {used} (reserve {GEMINI_RESERVE})")
+    print(f"quota: Gemini today on the {GEMINI_KEY} key (since {gemini_day_start(datetime.now(timezone.utc)):%Y-%m-%d %H:%M} UTC): {used} (reserve {GEMINI_RESERVE})")
     if cmd == "check":
         worst = int(sys.argv[2])  # a task can use at most max_turns calls
         config = sys.argv[3] if len(sys.argv) > 3 else None

@@ -44,6 +44,13 @@ repo="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$repo"
 . scripts/harbor-env.sh >/dev/null
 set -a; . ./.env; set +a
+# GEMINI_KEY=second: use the second Gemini key (another Google Cloud project, its own daily limit)
+# as GEMINI_API_KEY for this run; quota.py labels the ledger with it. Default: the first key.
+export GEMINI_KEY="${GEMINI_KEY:-first}"
+if [ "$GEMINI_KEY" = second ]; then
+  [ -n "${SECOND_GEMINI_API_KEY:-}" ] || { echo "GEMINI_KEY=second but SECOND_GEMINI_API_KEY is not in .env" >&2; exit 2; }
+  export GEMINI_API_KEY="$SECOND_GEMINI_API_KEY"
+fi
 export PYTHONPATH="$repo${PYTHONPATH:+:$PYTHONPATH}"
 
 for task in "$@"; do

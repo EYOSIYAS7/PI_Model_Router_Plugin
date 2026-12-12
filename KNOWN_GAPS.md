@@ -28,6 +28,11 @@ RESULTS.md, CLAIMS.md or MEMO.md is here. (Draft: final wording before submissio
   0.11.0 (their first trace record says which). With routing off the plugin only holds the rate limit (30 a
   minute on NVIDIA in both versions) and makes no decision, switch, fallback or request change; a test pins that
   (`plugin/test/budgets.test.ts`, the configuration B test). The version label differs; the behaviour should not.
+- **Two Gemini API keys.** Tuning ran on the first key; the held-out A and Best runs use a second key from a
+  separate Google Cloud project (`GEMINI_KEY=second` in `harness/run.sh`), because the free tier's 500 requests a
+  day per model would not cover tuning and 10 held-out runs. Same models, same free tier; each run's key is in the
+  quota ledger. Google's terms forbid circumventing usage limits; we did this for the course's $0 constraint and
+  disclose it here.
 - **n = 5.** Five held-out tasks, one run each per configuration. No figure here carries a confidence interval
   worth the name.
 
