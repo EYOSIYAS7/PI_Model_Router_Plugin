@@ -4,10 +4,11 @@
 
 ## Recommendation
 
-**Do not turn routing on by default yet. Run it as an opt-in pilot on a team that will read the receipts, and
-decide on a fair test of 30 or more tasks.** On our five held-out tasks the router solved 2, the strong model
-alone 1 and the cheap model alone 1, but the strong model's run was hit by Google outages on two of those tasks.
-The evidence is too thin to promise either the savings or the quality.
+**Don't turn the router on for everyone yet. Let one team try it first, and decide after a bigger test of 30 or
+more tasks.** The router looks promising: on our five test tasks it solved 2, while the strong model alone and
+the cheap model alone each solved 1. But five tasks is too few to trust, and Google's servers were overloaded
+during two of the strong model's runs, which made it stop early on exactly the two tasks the router won. So we
+can't yet promise that the router saves money without losing quality.
 
 ## What routing saved and cost on these tasks
 
