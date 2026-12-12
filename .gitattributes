@@ -5,3 +5,5 @@ harness/test/fixtures/** linguist-generated
 interim/** linguist-documentation
 docs/** linguist-documentation
 .scratch/** linguist-documentation
+plugin/**/*.ts linguist-detectable=true
+harness/**/*.py linguist-detectable=true
