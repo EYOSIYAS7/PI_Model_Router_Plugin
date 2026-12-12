@@ -1,0 +1,1093 @@
+{
+ "task": "pycqa__isort-2491",
+ "config": "Best",
+ "job": "Best-pycqa__isort-2491",
+ "trial": "pycqa__isort-2491__Qu7qEoJ",
+ "reward": 0.0,
+ "exception": null,
+ "agentSeconds": 827.652,
+ "startedAt": "2026-12-12T07:38:21.457986Z",
+ "maxTurns": 60,
+ "piVersion": "1.8.0",
+ "model": "openai/nvidia/nemotron-3.5-lightning-30b-a3b",
+ "plugin": "0.11.0",
+ "policyVersion": "0.11.0",
+ "routing": "on",
+ "engine": "rules",
+ "env": {},
+ "calls": [
+  {
+   "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+   "provider": "harbor-endpoint",
+   "usage": {
+    "input": 2179,
+    "output": 120,
+    "cacheRead": 0,
+    "cacheWrite": 0,
+    "reasoning": 78
+   },
+   "durationMs": 1587,
+   "thinkingLevel": "medium",
+   "stopReason": "toolUse",
+   "ts": 1797061104575
+  },
+  {
+   "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+   "provider": "harbor-endpoint",
+   "usage": {
+    "input": 517,
+    "output": 144,
+    "cacheRead": 2112,
+    "cacheWrite": 0,
+    "reasoning": 48
+   },
+   "durationMs": 1619,
+   "thinkingLevel": "medium",
+   "stopReason": "toolUse",
+   "ts": 1797061106196
+  },
+  {
+   "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+   "provider": "harbor-endpoint",
+   "usage": {
+    "input": 720,
+    "output": 54,
+    "cacheRead": 2112,
+    "cacheWrite": 0,
+    "reasoning": 12
+   },
+   "durationMs": 4092,
+   "thinkingLevel": "medium",
+   "stopReason": "toolUse",
+   "ts": 1797061107913
+  },
+  {
+   "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+   "provider": "harbor-endpoint",
+   "usage": {
+    "input": 972,
+    "output": 54,
+    "cacheRead": 2112,
+    "cacheWrite": 0,
+    "reasoning": 8
+   },
+   "durationMs": 1077,
+   "thinkingLevel": "medium",
+   "stopReason": "toolUse",
+   "ts": 1797061122314
+  },
+  {
+   "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+   "provider": "harbor-endpoint",
+   "usage": {
+    "input": 1948,
+    "output": 53,
+    "cacheRead": 2112,
+    "cacheWrite": 0,
+    "reasoning": 10
+   },
+   "durationMs": 1151,
+   "thinkingLevel": "medium",
+   "stopReason": "toolUse",
+   "ts": 1797061123496
+  },
+  {
+   "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+   "provider": "harbor-endpoint",
+   "usage": {
+    "input": 2053,
+    "output": 194,
+    "cacheRead": 2112,
+    "cacheWrite": 0,
+    "reasoning": 145
+   },
+   "durationMs": 4118,
+   "thinkingLevel": "medium",
+   "stopReason": "toolUse",
+   "ts": 1797061124736
+  },
+  {
+   "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+   "provider": "harbor-endpoint",
+   "usage": {
+    "input": 185,
+    "output": 333,
+    "cacheRead": 4224,
+    "cacheWrite": 0,
+    "reasoning": 238
+   },
+   "durationMs": 6390,
+   "thinkingLevel": "medium",
+   "stopReason": "toolUse",
+   "ts": 1797061128932
+  },
+  {
+   "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+   "provider": "harbor-endpoint",
+   "usage": {
+    "input": 570,
+    "output": 132,
+    "cacheRead": 4224,
+    "cacheWrite": 0,
+    "reasoning": 41
+   },
+   "durationMs": 1570,
+   "thinkingLevel": "medium",
+   "stopReason": "toolUse",
+   "ts": 1797061135416
+  },
+  {
+   "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+   "provider": "harbor-endpoint",
+   "usage": {
+    "input": 748,
+    "output": 126,
+    "cacheRead": 4224,
+    "cacheWrite": 0,
+    "reasoning": 39
+   },
+   "durationMs": 3976,
+   "thinkingLevel": "medium",
+   "stopReason": "toolUse",
+   "ts": 1797061137081
+  },
+  {
+   "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+   "provider": "harbor-endpoint",
+   "usage": {
+    "input": 916,
+    "output": 125,
+    "cacheRead": 4224,
+    "cacheWrite": 0,
+    "reasoning": 84
+   },
+   "durationMs": 2302,
+   "thinkingLevel": "medium",
+   "stopReason": "toolUse",
+   "ts": 1797061141147
+  },
+  {
+   "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+   "provider": "harbor-endpoint",
+   "usage": {
+    "input": 1642,
+    "output": 69,
+    "cacheRead": 4224,
+    "cacheWrite": 0,
+    "reasoning": 24
+   },
+   "durationMs": 1764,
+   "thinkingLevel": "medium",
+   "stopReason": "toolUse",
+   "ts": 1797061143467
+  },
+  {
+   "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+   "provider": "harbor-endpoint",
+   "usage": {
+    "input": 2112,
+    "output": 46,
+    "cacheRead": 4224,
+    "cacheWrite": 0,
+    "reasoning": 14
+   },
+   "durationMs": 1237,
+   "thinkingLevel": "medium",
+   "stopReason": "toolUse",
+   "ts": 1797061145248
+  },
+  {
+   "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+   "provider": "harbor-endpoint",
+   "usage": {
+    "input": 1368,
+    "output": 399,
+    "cacheRead": 6336,
+    "cacheWrite": 0,
+    "reasoning": 312
+   },
+   "durationMs": 4915,
+   "thinkingLevel": "medium",
+   "stopReason": "toolUse",
+   "ts": 1797061146500
+  },
+  {
+   "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+   "provider": "harbor-endpoint",
+   "usage": {
+    "input": 1815,
+    "output": 463,
+    "cacheRead": 6336,
+    "cacheWrite": 0,
+    "reasoning": 411
+   },
+   "durationMs": 4296,
+   "thinkingLevel": "medium",
+   "stopReason": "toolUse",
+   "ts": 1797061151505
+  },
+  {
+   "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+   "provider": "harbor-endpoint",
+   "usage": {
+    "input": 3204,
+    "output": 60,
+    "cacheRead": 6336,
+    "cacheWrite": 0,
+    "reasoning": 13
+   },
+   "durationMs": 1924,
+   "thinkingLevel": "medium",
+   "stopReason": "toolUse",
+   "ts": 1797061155890
+  },
+  {
+   "model": "gemini-3.5-flash-lite",
+   "provider": "google",
+   "usage": {
+    "input": 0,
+    "output": 0,
+    "cacheRead": 0,
+    "cacheWrite": 0,
+    "reasoning": 0
+   },
+   "durationMs": 1658,
+   "thinkingLevel": "medium",
+   "stopReason": "error",
+   "ts": 1797061157935
+  },
+  {
+   "model": "gemini-3.5-flash-lite",
+   "provider": "google",
+   "usage": {
+    "input": 8125,
+    "output": 97,
+    "cacheRead": 0,
+    "cacheWrite": 0,
+    "reasoning": 50
+   },
+   "durationMs": 1365,
+   "thinkingLevel": "medium",
+   "stopReason": "toolUse",
+   "ts": 1797061161609
+  },
+  {
+   "model": "gemini-3.5-flash-lite",
+   "provider": "google",
+   "usage": {
+    "input": 2252,
+    "output": 102,
+    "cacheRead": 6030,
+    "cacheWrite": 0,
+    "reasoning": 60
+   },
+   "durationMs": 1197,
+   "thinkingLevel": "medium",
+   "stopReason": "toolUse",
+   "ts": 1797061163067
+  },
+  {
+   "model": "gemini-3.5-flash-lite",
+   "provider": "google",
+   "usage": {
+    "input": 2416,
+    "output": 450,
+    "cacheRead": 6025,
+    "cacheWrite": 0,
+    "reasoning": 343
+   },
+   "durationMs": 2306,
+   "thinkingLevel": "medium",
+   "stopReason": "toolUse",
+   "ts": 1797061164352
+  },
+  {
+   "model": "gemini-3.5-flash-lite",
+   "provider": "google",
+   "usage": {
+    "input": 2941,
+    "output": 187,
+    "cacheRead": 6062,
+    "cacheWrite": 0,
+    "reasoning": 95
+   },
+   "durationMs": 1438,
+   "thinkingLevel": "medium",
+   "stopReason": "toolUse",
+   "ts": 1797061166755
+  },
+  {
+   "model": "gemini-3.5-flash-lite",
+   "provider": "google",
+   "usage": {
+    "input": 3767,
+    "output": 206,
+    "cacheRead": 6063,
+    "cacheWrite": 0,
+    "reasoning": 166
+   },
+   "durationMs": 1472,
+   "thinkingLevel": "medium",
+   "stopReason": "toolUse",
+   "ts": 1797061169065
+  },
+  {
+   "model": "gemini-3.5-flash-lite",
+   "provider": "google",
+   "usage": {
+    "input": 4036,
+    "output": 376,
+    "cacheRead": 6059,
+    "cacheWrite": 0,
+    "reasoning": 344
+   },
+   "durationMs": 1874,
+   "thinkingLevel": "medium",
+   "stopReason": "toolUse",
+   "ts": 1797061170635
+  },
+  {
+   "model": "gemini-3.5-flash-lite",
+   "provider": "google",
+   "usage": {
+    "input": 8817,
+    "output": 99,
+    "cacheRead": 8148,
+    "cacheWrite": 0,
+    "reasoning": 64
+   },
+   "durationMs": 1240,
+   "thinkingLevel": "medium",
+   "stopReason": "toolUse",
+   "ts": 1797061172530
+  },
+  {
+   "model": "gemini-3.5-flash-lite",
+   "provider": "google",
+   "usage": {
+    "input": 0,
+    "output": 0,
+    "cacheRead": 0,
+    "cacheWrite": 0,
+    "reasoning": 0
+   },
+   "durationMs": 987,
+   "thinkingLevel": "medium",
+   "stopReason": "error",
+   "ts": 1797061173777
+  },
+  {
+   "model": "gemini-3.5-flash-lite",
+   "provider": "google",
+   "usage": {
+    "input": 2452,
+    "output": 78,
+    "cacheRead": 16297,
+    "cacheWrite": 0,
+    "reasoning": 43
+   },
+   "durationMs": 1089,
+   "thinkingLevel": "medium",
+   "stopReason": "toolUse",
+   "ts": 1797061176771
+  },
+  {
+   "model": "gemini-3.5-flash-lite",
+   "provider": "google",
+   "usage": {
+    "input": 3705,
+    "output": 84,
+    "cacheRead": 16294,
+    "cacheWrite": 0,
+    "reasoning": 49
+   },
+   "durationMs": 1486,
+   "thinkingLevel": "medium",
+   "stopReason": "toolUse",
+   "ts": 1797061177870
+  },
+  {
+   "model": "gemini-3.5-flash-lite",
+   "provider": "google",
+   "usage": {
+    "input": 3547,
+    "output": 62,
+    "cacheRead": 18331,
+    "cacheWrite": 0,
+    "reasoning": 25
+   },
+   "durationMs": 1203,
+   "thinkingLevel": "medium",
+   "stopReason": "toolUse",
+   "ts": 1797061179364
+  },
+  {
+   "model": "gemini-3.5-flash-lite",
+   "provider": "google",
+   "usage": {
+    "input": 0,
+    "output": 0,
+    "cacheRead": 0,
+    "cacheWrite": 0,
+    "reasoning": 0
+   },
+   "durationMs": 39330,
+   "thinkingLevel": "medium",
+   "stopReason": "error",
+   "ts": 1797061180576
+  },
+  {
+   "model": "gemini-3.5-flash-lite",
+   "provider": "google",
+   "usage": {
+    "input": 3231,
+    "output": 93,
+    "cacheRead": 20367,
+    "cacheWrite": 0,
+    "reasoning": 60
+   },
+   "durationMs": 1762,
+   "thinkingLevel": "medium",
+   "stopReason": "toolUse",
+   "ts": 1797061221914
+  },
+  {
+   "model": "gemini-3.5-flash-lite",
+   "provider": "google",
+   "usage": {
+    "input": 2121,
+    "output": 479,
+    "cacheRead": 22400,
+    "cacheWrite": 0,
+    "reasoning": 445
+   },
+   "durationMs": 5851,
+   "thinkingLevel": "medium",
+   "stopReason": "toolUse",
+   "ts": 1797061223684
+  },
+  {
+   "model": "gemini-3.5-flash-lite",
+   "provider": "google",
+   "usage": {
+    "input": 2340,
+    "output": 82,
+    "cacheRead": 24503,
+    "cacheWrite": 0,
+    "reasoning": 47
+   },
+   "durationMs": 2369,
+   "thinkingLevel": "medium",
+   "stopReason": "toolUse",
+   "ts": 1797061229550
+  },
+  {
+   "model": "gemini-3.5-flash-lite",
+   "provider": "google",
+   "usage": {
+    "input": 3413,
+    "output": 1496,
+    "cacheRead": 24497,
+    "cacheWrite": 0,
+    "reasoning": 1391
+   },
+   "durationMs": 6179,
+   "thinkingLevel": "medium",
+   "stopReason": "toolUse",
+   "ts": 1797061231926
+  },
+  {
+   "model": "gemini-3.5-flash-lite",
+   "provider": "google",
+   "usage": {
+    "input": 2954,
+    "output": 260,
+    "cacheRead": 26750,
+    "cacheWrite": 0,
+    "reasoning": 226
+   },
+   "durationMs": 1573,
+   "thinkingLevel": "medium",
+   "stopReason": "toolUse",
+   "ts": 1797061238198
+  },
+  {
+   "model": "gemini-3.5-flash-lite",
+   "provider": "google",
+   "usage": {
+    "input": 3363,
+    "output": 59,
+    "cacheRead": 26739,
+    "cacheWrite": 0,
+    "reasoning": 25
+   },
+   "durationMs": 2202,
+   "thinkingLevel": "medium",
+   "stopReason": "toolUse",
+   "ts": 1797061239786
+  },
+  {
+   "model": "gemini-3.5-flash-lite",
+   "provider": "google",
+   "usage": {
+    "input": 27273,
+    "output": 272,
+    "cacheRead": 0,
+    "cacheWrite": 0,
+    "reasoning": 272
+   },
+   "durationMs": 43033,
+   "thinkingLevel": "medium",
+   "stopReason": "error",
+   "ts": 1797061241997
+  },
+  {
+   "model": "gemini-3.5-flash-lite",
+   "provider": "google",
+   "usage": {
+    "input": 3978,
+    "output": 407,
+    "cacheRead": 26728,
+    "cacheWrite": 0,
+    "reasoning": 296
+   },
+   "durationMs": 2577,
+   "thinkingLevel": "medium",
+   "stopReason": "toolUse",
+   "ts": 1797061287064
+  },
+  {
+   "model": "gemini-3.5-flash-lite",
+   "provider": "google",
+   "usage": {
+    "input": 2415,
+    "output": 186,
+    "cacheRead": 28852,
+    "cacheWrite": 0,
+    "reasoning": 86
+   },
+   "durationMs": 3603,
+   "thinkingLevel": "medium",
+   "stopReason": "toolUse",
+   "ts": 1797061289723
+  },
+  {
+   "model": "gemini-3.5-flash-lite",
+   "provider": "google",
+   "usage": {
+    "input": 2690,
+    "output": 116,
+    "cacheRead": 28842,
+    "cacheWrite": 0,
+    "reasoning": 12
+   },
+   "durationMs": 1725,
+   "thinkingLevel": "medium",
+   "stopReason": "toolUse",
+   "ts": 1797061293411
+  },
+  {
+   "model": "gemini-3.5-flash-lite",
+   "provider": "google",
+   "usage": {
+    "input": 2876,
+    "output": 89,
+    "cacheRead": 28832,
+    "cacheWrite": 0,
+    "reasoning": 57
+   },
+   "durationMs": 5577,
+   "thinkingLevel": "medium",
+   "stopReason": "toolUse",
+   "ts": 1797061295224
+  },
+  {
+   "model": "gemini-3.5-flash-lite",
+   "provider": "google",
+   "usage": {
+    "input": 33961,
+    "output": 577,
+    "cacheRead": 0,
+    "cacheWrite": 0,
+    "reasoning": 577
+   },
+   "durationMs": 46163,
+   "thinkingLevel": "medium",
+   "stopReason": "error",
+   "ts": 1797061300820
+  },
+  {
+   "model": "gemini-3.5-flash-lite",
+   "provider": "google",
+   "usage": {
+    "input": 2876,
+    "output": 265,
+    "cacheRead": 34969,
+    "cacheWrite": 0,
+    "reasoning": 128
+   },
+   "durationMs": 3377,
+   "thinkingLevel": "medium",
+   "stopReason": "toolUse",
+   "ts": 1797061348992
+  },
+  {
+   "model": "gemini-3.5-flash-lite",
+   "provider": "google",
+   "usage": {
+    "input": 3403,
+    "output": 228,
+    "cacheRead": 34995,
+    "cacheWrite": 0,
+    "reasoning": 194
+   },
+   "durationMs": 2514,
+   "thinkingLevel": "medium",
+   "stopReason": "toolUse",
+   "ts": 1797061352457
+  },
+  {
+   "model": "gemini-3.5-flash-lite",
+   "provider": "google",
+   "usage": {
+    "input": 2624,
+    "output": 1209,
+    "cacheRead": 37086,
+    "cacheWrite": 0,
+    "reasoning": 1100
+   },
+   "durationMs": 4525,
+   "thinkingLevel": "medium",
+   "stopReason": "toolUse",
+   "ts": 1797061354976
+  },
+  {
+   "model": "gemini-3.5-flash-lite",
+   "provider": "google",
+   "usage": {
+    "input": 3945,
+    "output": 302,
+    "cacheRead": 37309,
+    "cacheWrite": 0,
+    "reasoning": 267
+   },
+   "durationMs": 2752,
+   "thinkingLevel": "medium",
+   "stopReason": "toolUse",
+   "ts": 1797061359599
+  },
+  {
+   "model": "gemini-3.5-flash-lite",
+   "provider": "google",
+   "usage": {
+    "input": 3482,
+    "output": 1777,
+    "cacheRead": 39404,
+    "cacheWrite": 0,
+    "reasoning": 1753
+   },
+   "durationMs": 54429,
+   "thinkingLevel": "medium",
+   "stopReason": "toolUse",
+   "ts": 1797061362360
+  },
+  {
+   "model": "gemini-3.5-flash-lite",
+   "provider": "google",
+   "usage": {
+    "input": 3990,
+    "output": 65,
+    "cacheRead": 41763,
+    "cacheWrite": 0,
+    "reasoning": 37
+   },
+   "durationMs": 3535,
+   "thinkingLevel": "medium",
+   "stopReason": "toolUse",
+   "ts": 1797061419072
+  },
+  {
+   "model": "gemini-3.5-flash-lite",
+   "provider": "google",
+   "usage": {
+    "input": 2550,
+    "output": 77,
+    "cacheRead": 43830,
+    "cacheWrite": 0,
+    "reasoning": 46
+   },
+   "durationMs": 2731,
+   "thinkingLevel": "medium",
+   "stopReason": "toolUse",
+   "ts": 1797061423205
+  },
+  {
+   "model": "gemini-3.5-flash-lite",
+   "provider": "google",
+   "usage": {
+    "input": 3629,
+    "output": 51,
+    "cacheRead": 43802,
+    "cacheWrite": 0,
+    "reasoning": 18
+   },
+   "durationMs": 2647,
+   "thinkingLevel": "medium",
+   "stopReason": "toolUse",
+   "ts": 1797061425943
+  },
+  {
+   "model": "gemini-3.5-flash-lite",
+   "provider": "google",
+   "usage": {
+    "input": 3332,
+    "output": 42,
+    "cacheRead": 45848,
+    "cacheWrite": 0,
+    "reasoning": 7
+   },
+   "durationMs": 40066,
+   "thinkingLevel": "medium",
+   "stopReason": "toolUse",
+   "ts": 1797061441655
+  },
+  {
+   "model": "gemini-3.5-flash-lite",
+   "provider": "google",
+   "usage": {
+    "input": 3491,
+    "output": 45,
+    "cacheRead": 45836,
+    "cacheWrite": 0,
+    "reasoning": 17
+   },
+   "durationMs": 3538,
+   "thinkingLevel": "medium",
+   "stopReason": "toolUse",
+   "ts": 1797061482039
+  },
+  {
+   "model": "gemini-3.5-flash-lite",
+   "provider": "google",
+   "usage": {
+    "input": 2609,
+    "output": 39,
+    "cacheRead": 47891,
+    "cacheWrite": 0,
+    "reasoning": 13
+   },
+   "durationMs": 1583,
+   "thinkingLevel": "medium",
+   "stopReason": "toolUse",
+   "ts": 1797061486307
+  },
+  {
+   "model": "gemini-3.5-flash-lite",
+   "provider": "google",
+   "usage": {
+    "input": 3020,
+    "output": 40,
+    "cacheRead": 47875,
+    "cacheWrite": 0,
+    "reasoning": 12
+   },
+   "durationMs": 50979,
+   "thinkingLevel": "medium",
+   "stopReason": "toolUse",
+   "ts": 1797061492515
+  },
+  {
+   "model": "gemini-3.5-flash-lite",
+   "provider": "google",
+   "usage": {
+    "input": 4607,
+    "output": 146,
+    "cacheRead": 49893,
+    "cacheWrite": 0,
+    "reasoning": 104
+   },
+   "durationMs": 7320,
+   "thinkingLevel": "medium",
+   "stopReason": "toolUse",
+   "ts": 1797061548197
+  },
+  {
+   "model": "gemini-3.5-flash-lite",
+   "provider": "google",
+   "usage": {
+    "input": 0,
+    "output": 0,
+    "cacheRead": 0,
+    "cacheWrite": 0,
+    "reasoning": 0
+   },
+   "durationMs": 3826,
+   "thinkingLevel": "medium",
+   "stopReason": "error",
+   "ts": 1797061555534
+  },
+  {
+   "model": "gemini-3.5-flash-lite",
+   "provider": "google",
+   "usage": {
+    "input": 2749,
+    "output": 98,
+    "cacheRead": 51959,
+    "cacheWrite": 0,
+    "reasoning": 43
+   },
+   "durationMs": 41346,
+   "thinkingLevel": "medium",
+   "stopReason": "toolUse",
+   "ts": 1797061561370
+  },
+  {
+   "model": "gemini-3.5-flash-lite",
+   "provider": "google",
+   "usage": {
+    "input": 0,
+    "output": 0,
+    "cacheRead": 0,
+    "cacheWrite": 0,
+    "reasoning": 0
+   },
+   "durationMs": 5621,
+   "thinkingLevel": "medium",
+   "stopReason": "error",
+   "ts": 1797061617593
+  },
+  {
+   "model": "gemini-3.5-flash-lite",
+   "provider": "google",
+   "usage": {
+    "input": 2941,
+    "output": 108,
+    "cacheRead": 53997,
+    "cacheWrite": 0,
+    "reasoning": 80
+   },
+   "durationMs": 2833,
+   "thinkingLevel": "medium",
+   "stopReason": "toolUse",
+   "ts": 1797061625221
+  },
+  {
+   "model": "gemini-3.5-flash-lite",
+   "provider": "google",
+   "usage": {
+    "input": 0,
+    "output": 0,
+    "cacheRead": 0,
+    "cacheWrite": 0,
+    "reasoning": 0
+   },
+   "durationMs": 28128,
+   "thinkingLevel": "medium",
+   "stopReason": "error",
+   "ts": 1797061632813
+  },
+  {
+   "model": "gemini-3.5-flash-lite",
+   "provider": "google",
+   "usage": {
+    "input": 3658,
+    "output": 39,
+    "cacheRead": 53978,
+    "cacheWrite": 0,
+    "reasoning": 11
+   },
+   "durationMs": 19986,
+   "thinkingLevel": "medium",
+   "stopReason": "toolUse",
+   "ts": 1797061662975
+  },
+  {
+   "model": "gemini-3.5-flash-lite",
+   "provider": "google",
+   "usage": {
+    "input": 2827,
+    "output": 123,
+    "cacheRead": 56029,
+    "cacheWrite": 0,
+    "reasoning": 89
+   },
+   "durationMs": 4037,
+   "thinkingLevel": "medium",
+   "stopReason": "toolUse",
+   "ts": 1797061686504
+  },
+  {
+   "model": "gemini-3.5-flash-lite",
+   "provider": "google",
+   "usage": {
+    "input": 3535,
+    "output": 1403,
+    "cacheRead": 56010,
+    "cacheWrite": 0,
+    "reasoning": 1369
+   },
+   "durationMs": 34395,
+   "thinkingLevel": "medium",
+   "stopReason": "toolUse",
+   "ts": 1797061690549
+  },
+  {
+   "model": "gemini-3.5-flash-lite",
+   "provider": "google",
+   "usage": {
+    "input": 0,
+    "output": 0,
+    "cacheRead": 0,
+    "cacheWrite": 0,
+    "reasoning": 0
+   },
+   "durationMs": 18626,
+   "thinkingLevel": "medium",
+   "stopReason": "error",
+   "ts": 1797061724952
+  },
+  {
+   "model": "gemini-3.5-flash-lite",
+   "provider": "google",
+   "usage": {
+    "input": 0,
+    "output": 0,
+    "cacheRead": 0,
+    "cacheWrite": 0,
+    "reasoning": 0
+   },
+   "durationMs": 4346,
+   "thinkingLevel": "medium",
+   "stopReason": "error",
+   "ts": 1797061745585
+  },
+  {
+   "model": "gemini-3.5-flash-lite",
+   "provider": "google",
+   "usage": {
+    "input": 3293,
+    "output": 278,
+    "cacheRead": 58269,
+    "cacheWrite": 0,
+    "reasoning": 241
+   },
+   "durationMs": 30704,
+   "thinkingLevel": "medium",
+   "stopReason": "toolUse",
+   "ts": 1797061753939
+  },
+  {
+   "model": "gemini-3.5-flash-lite",
+   "provider": "google",
+   "usage": {
+    "input": 3980,
+    "output": 72,
+    "cacheRead": 58250,
+    "cacheWrite": 0,
+    "reasoning": 38
+   },
+   "durationMs": 21744,
+   "thinkingLevel": "medium",
+   "stopReason": "toolUse",
+   "ts": 1797061784657
+  },
+  {
+   "model": "gemini-3.5-flash-lite",
+   "provider": "google",
+   "usage": {
+    "input": 2712,
+    "output": 690,
+    "cacheRead": 60308,
+    "cacheWrite": 0,
+    "reasoning": 323
+   },
+   "durationMs": 4351,
+   "thinkingLevel": "medium",
+   "stopReason": "toolUse",
+   "ts": 1797061806409
+  },
+  {
+   "model": "gemini-3.5-flash-lite",
+   "provider": "google",
+   "usage": {
+    "input": 63803,
+    "output": 119,
+    "cacheRead": 0,
+    "cacheWrite": 0,
+    "reasoning": 14
+   },
+   "durationMs": 52710,
+   "thinkingLevel": "minimal",
+   "stopReason": "toolUse",
+   "ts": 1797061810777
+  },
+  {
+   "model": "gemini-3.5-flash-lite",
+   "provider": "google",
+   "usage": {
+    "input": 3636,
+    "output": 176,
+    "cacheRead": 60335,
+    "cacheWrite": 0,
+    "reasoning": 142
+   },
+   "durationMs": 5714,
+   "thinkingLevel": "minimal",
+   "stopReason": "toolUse",
+   "ts": 1797061863586
+  },
+  {
+   "model": "gemini-3.5-flash-lite",
+   "provider": "google",
+   "usage": {
+    "input": 2139,
+    "output": 242,
+    "cacheRead": 62397,
+    "cacheWrite": 0,
+    "reasoning": 127
+   },
+   "durationMs": 51863,
+   "thinkingLevel": "minimal",
+   "stopReason": "toolUse",
+   "ts": 1797061869309
+  },
+  {
+   "model": "gemini-3.5-flash-lite",
+   "provider": "google",
+   "usage": {
+    "input": 2466,
+    "output": 213,
+    "cacheRead": 62382,
+    "cacheWrite": 0,
+    "reasoning": 171
+   },
+   "durationMs": 7713,
+   "thinkingLevel": "medium",
+   "stopReason": "toolUse",
+   "ts": 1797061921317
+  },
+  {
+   "model": "gemini-3.5-flash-lite",
+   "provider": "google",
+   "usage": {
+    "input": 0,
+    "output": 0,
+    "cacheRead": 0,
+    "cacheWrite": 0,
+    "reasoning": 0
+   },
+   "durationMs": 1,
+   "thinkingLevel": "medium",
+   "stopReason": "aborted",
+   "ts": 1797061929051
+  }
+ ],
+ "subtaskCalls": [],
+ "sources": {
+  "result": "result.json",
+  "sessions": [
+   "2026-12-12T07-38-23-557Z_01a26930-4fc5-763d-b616-7ef3a042d192.jsonl"
+  ],
+  "trace": "agent/router/trace.jsonl"
+ }
+}
