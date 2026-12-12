@@ -1,0 +1,943 @@
+{
+ "task": "olofk__fusesoc-776_interface",
+ "config": "Best",
+ "job": "Best-olofk__fusesoc-776_interface",
+ "trial": "olofk__fusesoc-776_interface__J9QWj48",
+ "reward": 1.0,
+ "exception": null,
+ "agentSeconds": 296.992,
+ "startedAt": "2026-12-12T12:03:44.788372Z",
+ "maxTurns": 60,
+ "piVersion": "1.8.0",
+ "model": "openai/nvidia/nemotron-3.5-lightning-30b-a3b",
+ "plugin": "0.12.0",
+ "policyVersion": "0.12.0",
+ "routing": "on",
+ "engine": "rules",
+ "env": {},
+ "calls": [
+  {
+   "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+   "provider": "harbor-endpoint",
+   "usage": {
+    "input": 2385,
+    "output": 165,
+    "cacheRead": 0,
+    "cacheWrite": 0,
+    "reasoning": 116
+   },
+   "durationMs": 3171,
+   "thinkingLevel": "medium",
+   "stopReason": "toolUse",
+   "ts": 1797077029770
+  },
+  {
+   "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+   "provider": "harbor-endpoint",
+   "usage": {
+    "input": 655,
+    "output": 52,
+    "cacheRead": 2112,
+    "cacheWrite": 0,
+    "reasoning": 17
+   },
+   "durationMs": 1105,
+   "thinkingLevel": "medium",
+   "stopReason": "toolUse",
+   "ts": 1797077033017
+  },
+  {
+   "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+   "provider": "harbor-endpoint",
+   "usage": {
+    "input": 7657,
+    "output": 225,
+    "cacheRead": 0,
+    "cacheWrite": 0,
+    "reasoning": 193
+   },
+   "durationMs": 4238,
+   "thinkingLevel": "medium",
+   "stopReason": "toolUse",
+   "ts": 1797077034141
+  },
+  {
+   "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+   "provider": "harbor-endpoint",
+   "usage": {
+    "input": 1662,
+    "output": 78,
+    "cacheRead": 6336,
+    "cacheWrite": 0,
+    "reasoning": 36
+   },
+   "durationMs": 2285,
+   "thinkingLevel": "medium",
+   "stopReason": "toolUse",
+   "ts": 1797077038389
+  },
+  {
+   "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+   "provider": "harbor-endpoint",
+   "usage": {
+    "input": 1779,
+    "output": 54,
+    "cacheRead": 6336,
+    "cacheWrite": 0,
+    "reasoning": 18
+   },
+   "durationMs": 1303,
+   "thinkingLevel": "medium",
+   "stopReason": "toolUse",
+   "ts": 1797077040694
+  },
+  {
+   "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+   "provider": "harbor-endpoint",
+   "usage": {
+    "input": 2025,
+    "output": 52,
+    "cacheRead": 6336,
+    "cacheWrite": 0,
+    "reasoning": 17
+   },
+   "durationMs": 1739,
+   "thinkingLevel": "medium",
+   "stopReason": "toolUse",
+   "ts": 1797077042008
+  },
+  {
+   "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+   "provider": "harbor-endpoint",
+   "usage": {
+    "input": 2607,
+    "output": 1057,
+    "cacheRead": 6336,
+    "cacheWrite": 0,
+    "reasoning": 747
+   },
+   "durationMs": 19756,
+   "thinkingLevel": "medium",
+   "stopReason": "toolUse",
+   "ts": 1797077043757
+  },
+  {
+   "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+   "provider": "harbor-endpoint",
+   "usage": {
+    "input": 1832,
+    "output": 143,
+    "cacheRead": 8448,
+    "cacheWrite": 0,
+    "reasoning": 19
+   },
+   "durationMs": 2856,
+   "thinkingLevel": "medium",
+   "stopReason": "toolUse",
+   "ts": 1797077063522
+  },
+  {
+   "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+   "provider": "harbor-endpoint",
+   "usage": {
+    "input": 2120,
+    "output": 81,
+    "cacheRead": 8448,
+    "cacheWrite": 0,
+    "reasoning": 24
+   },
+   "durationMs": 2535,
+   "thinkingLevel": "medium",
+   "stopReason": "toolUse",
+   "ts": 1797077066382
+  },
+  {
+   "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+   "provider": "harbor-endpoint",
+   "usage": {
+    "input": 260,
+    "output": 60,
+    "cacheRead": 10560,
+    "cacheWrite": 0,
+    "reasoning": 16
+   },
+   "durationMs": 2058,
+   "thinkingLevel": "medium",
+   "stopReason": "toolUse",
+   "ts": 1797077068928
+  },
+  {
+   "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+   "provider": "harbor-endpoint",
+   "usage": {
+    "input": 361,
+    "output": 74,
+    "cacheRead": 10560,
+    "cacheWrite": 0,
+    "reasoning": 16
+   },
+   "durationMs": 1742,
+   "thinkingLevel": "medium",
+   "stopReason": "toolUse",
+   "ts": 1797077071003
+  },
+  {
+   "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+   "provider": "harbor-endpoint",
+   "usage": {
+    "input": 589,
+    "output": 166,
+    "cacheRead": 10560,
+    "cacheWrite": 0,
+    "reasoning": 14
+   },
+   "durationMs": 3045,
+   "thinkingLevel": "medium",
+   "stopReason": "toolUse",
+   "ts": 1797077072754
+  },
+  {
+   "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+   "provider": "harbor-endpoint",
+   "usage": {
+    "input": 933,
+    "output": 88,
+    "cacheRead": 10560,
+    "cacheWrite": 0,
+    "reasoning": 28
+   },
+   "durationMs": 2210,
+   "thinkingLevel": "medium",
+   "stopReason": "toolUse",
+   "ts": 1797077075805
+  },
+  {
+   "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+   "provider": "harbor-endpoint",
+   "usage": {
+    "input": 1040,
+    "output": 51,
+    "cacheRead": 10560,
+    "cacheWrite": 0,
+    "reasoning": 9
+   },
+   "durationMs": 2477,
+   "thinkingLevel": "medium",
+   "stopReason": "toolUse",
+   "ts": 1797077078031
+  },
+  {
+   "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+   "provider": "harbor-endpoint",
+   "usage": {
+    "input": 1126,
+    "output": 124,
+    "cacheRead": 10560,
+    "cacheWrite": 0,
+    "reasoning": 41
+   },
+   "durationMs": 2867,
+   "thinkingLevel": "medium",
+   "stopReason": "toolUse",
+   "ts": 1797077080527
+  },
+  {
+   "model": "gemini-3.5-flash-lite",
+   "provider": "google",
+   "usage": {
+    "input": 11758,
+    "output": 188,
+    "cacheRead": 0,
+    "cacheWrite": 0,
+    "reasoning": 0
+   },
+   "durationMs": 2048,
+   "thinkingLevel": "medium",
+   "stopReason": "toolUse",
+   "ts": 1797077083456
+  },
+  {
+   "model": "gemini-3.5-flash-lite",
+   "provider": "google",
+   "usage": {
+    "input": 2689,
+    "output": 57,
+    "cacheRead": 10119,
+    "cacheWrite": 0,
+    "reasoning": 0
+   },
+   "durationMs": 1058,
+   "thinkingLevel": "medium",
+   "stopReason": "toolUse",
+   "ts": 1797077085511
+  },
+  {
+   "model": "gemini-3.5-flash-lite",
+   "provider": "google",
+   "usage": {
+    "input": 3556,
+    "output": 977,
+    "cacheRead": 10123,
+    "cacheWrite": 0,
+    "reasoning": 0
+   },
+   "durationMs": 3575,
+   "thinkingLevel": "medium",
+   "stopReason": "toolUse",
+   "ts": 1797077086575
+  },
+  {
+   "model": "gemini-3.5-flash-lite",
+   "provider": "google",
+   "usage": {
+    "input": 4375,
+    "output": 252,
+    "cacheRead": 12167,
+    "cacheWrite": 0,
+    "reasoning": 0
+   },
+   "durationMs": 1713,
+   "thinkingLevel": "medium",
+   "stopReason": "toolUse",
+   "ts": 1797077091285
+  },
+  {
+   "model": "gemini-3.5-flash-lite",
+   "provider": "google",
+   "usage": {
+    "input": 2858,
+    "output": 1030,
+    "cacheRead": 14194,
+    "cacheWrite": 0,
+    "reasoning": 0
+   },
+   "durationMs": 3453,
+   "thinkingLevel": "medium",
+   "stopReason": "toolUse",
+   "ts": 1797077093007
+  },
+  {
+   "model": "gemini-3.5-flash-lite",
+   "provider": "google",
+   "usage": {
+    "input": 2076,
+    "output": 91,
+    "cacheRead": 16227,
+    "cacheWrite": 0,
+    "reasoning": 0
+   },
+   "durationMs": 1513,
+   "thinkingLevel": "medium",
+   "stopReason": "toolUse",
+   "ts": 1797077096482
+  },
+  {
+   "model": "gemini-3.5-flash-lite",
+   "provider": "google",
+   "usage": {
+    "input": 2654,
+    "output": 2124,
+    "cacheRead": 16227,
+    "cacheWrite": 0,
+    "reasoning": 0
+   },
+   "durationMs": 6391,
+   "thinkingLevel": "medium",
+   "stopReason": "toolUse",
+   "ts": 1797077098005
+  },
+  {
+   "model": "gemini-3.5-flash-lite",
+   "provider": "google",
+   "usage": {
+    "input": 2850,
+    "output": 414,
+    "cacheRead": 18269,
+    "cacheWrite": 0,
+    "reasoning": 0
+   },
+   "durationMs": 2305,
+   "thinkingLevel": "medium",
+   "stopReason": "toolUse",
+   "ts": 1797077104417
+  },
+  {
+   "model": "gemini-3.5-flash-lite",
+   "provider": "google",
+   "usage": {
+    "input": 4780,
+    "output": 59,
+    "cacheRead": 20322,
+    "cacheWrite": 0,
+    "reasoning": 0
+   },
+   "durationMs": 1428,
+   "thinkingLevel": "medium",
+   "stopReason": "toolUse",
+   "ts": 1797077106741
+  },
+  {
+   "model": "gemini-3.5-flash-lite",
+   "provider": "google",
+   "usage": {
+    "input": 3882,
+    "output": 1668,
+    "cacheRead": 22357,
+    "cacheWrite": 0,
+    "reasoning": 0
+   },
+   "durationMs": 4961,
+   "thinkingLevel": "medium",
+   "stopReason": "toolUse",
+   "ts": 1797077108179
+  },
+  {
+   "model": "gemini-3.5-flash-lite",
+   "provider": "google",
+   "usage": {
+    "input": 3907,
+    "output": 209,
+    "cacheRead": 24398,
+    "cacheWrite": 0,
+    "reasoning": 0
+   },
+   "durationMs": 37968,
+   "thinkingLevel": "medium",
+   "stopReason": "toolUse",
+   "ts": 1797077113149
+  },
+  {
+   "model": "gemini-3.5-flash-lite",
+   "provider": "google",
+   "usage": {
+    "input": 2494,
+    "output": 53,
+    "cacheRead": 26430,
+    "cacheWrite": 0,
+    "reasoning": 0
+   },
+   "durationMs": 3202,
+   "thinkingLevel": "medium",
+   "stopReason": "toolUse",
+   "ts": 1797077151126
+  },
+  {
+   "model": "gemini-3.5-flash-lite",
+   "provider": "google",
+   "usage": {
+    "input": 2891,
+    "output": 93,
+    "cacheRead": 26427,
+    "cacheWrite": 0,
+    "reasoning": 0
+   },
+   "durationMs": 2682,
+   "thinkingLevel": "medium",
+   "stopReason": "toolUse",
+   "ts": 1797077154335
+  },
+  {
+   "model": "gemini-3.5-flash-lite",
+   "provider": "google",
+   "usage": {
+    "input": 3315,
+    "output": 64,
+    "cacheRead": 26424,
+    "cacheWrite": 0,
+    "reasoning": 0
+   },
+   "durationMs": 3027,
+   "thinkingLevel": "medium",
+   "stopReason": "toolUse",
+   "ts": 1797077157033
+  },
+  {
+   "model": "gemini-3.5-flash-lite",
+   "provider": "google",
+   "usage": {
+    "input": 3424,
+    "output": 966,
+    "cacheRead": 26420,
+    "cacheWrite": 0,
+    "reasoning": 0
+   },
+   "durationMs": 11358,
+   "thinkingLevel": "medium",
+   "stopReason": "toolUse",
+   "ts": 1797077160073
+  },
+  {
+   "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+   "provider": "harbor-endpoint",
+   "usage": {
+    "input": 29496,
+    "output": 94,
+    "cacheRead": 0,
+    "cacheWrite": 0,
+    "reasoning": 0
+   },
+   "durationMs": 2819,
+   "thinkingLevel": "off",
+   "stopReason": "toolUse",
+   "ts": 1797077171448
+  },
+  {
+   "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+   "provider": "harbor-endpoint",
+   "usage": {
+    "input": 215,
+    "output": 67,
+    "cacheRead": 29568,
+    "cacheWrite": 0,
+    "reasoning": 0
+   },
+   "durationMs": 2079,
+   "thinkingLevel": "off",
+   "stopReason": "toolUse",
+   "ts": 1797077174276
+  },
+  {
+   "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+   "provider": "harbor-endpoint",
+   "usage": {
+    "input": 366,
+    "output": 50,
+    "cacheRead": 29568,
+    "cacheWrite": 0,
+    "reasoning": 0
+   },
+   "durationMs": 4089,
+   "thinkingLevel": "off",
+   "stopReason": "toolUse",
+   "ts": 1797077176360
+  },
+  {
+   "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+   "provider": "harbor-endpoint",
+   "usage": {
+    "input": 435,
+    "output": 50,
+    "cacheRead": 29568,
+    "cacheWrite": 0,
+    "reasoning": 8
+   },
+   "durationMs": 2136,
+   "thinkingLevel": "medium",
+   "stopReason": "toolUse",
+   "ts": 1797077180465
+  },
+  {
+   "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+   "provider": "harbor-endpoint",
+   "usage": {
+    "input": 513,
+    "output": 92,
+    "cacheRead": 29568,
+    "cacheWrite": 0,
+    "reasoning": 20
+   },
+   "durationMs": 3260,
+   "thinkingLevel": "medium",
+   "stopReason": "toolUse",
+   "ts": 1797077182617
+  },
+  {
+   "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+   "provider": "harbor-endpoint",
+   "usage": {
+    "input": 646,
+    "output": 73,
+    "cacheRead": 29568,
+    "cacheWrite": 0,
+    "reasoning": 15
+   },
+   "durationMs": 1929,
+   "thinkingLevel": "medium",
+   "stopReason": "toolUse",
+   "ts": 1797077185895
+  },
+  {
+   "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+   "provider": "harbor-endpoint",
+   "usage": {
+    "input": 829,
+    "output": 99,
+    "cacheRead": 29568,
+    "cacheWrite": 0,
+    "reasoning": 51
+   },
+   "durationMs": 3164,
+   "thinkingLevel": "medium",
+   "stopReason": "toolUse",
+   "ts": 1797077187832
+  },
+  {
+   "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+   "provider": "harbor-endpoint",
+   "usage": {
+    "input": 1027,
+    "output": 316,
+    "cacheRead": 29568,
+    "cacheWrite": 0,
+    "reasoning": 168
+   },
+   "durationMs": 5419,
+   "thinkingLevel": "medium",
+   "stopReason": "toolUse",
+   "ts": 1797077191012
+  },
+  {
+   "model": "gemini-3.5-flash-lite",
+   "provider": "google",
+   "usage": {
+    "input": 3738,
+    "output": 176,
+    "cacheRead": 28421,
+    "cacheWrite": 0,
+    "reasoning": 0
+   },
+   "durationMs": 2735,
+   "thinkingLevel": "medium",
+   "stopReason": "toolUse",
+   "ts": 1797077196478
+  },
+  {
+   "model": "gemini-3.5-flash-lite",
+   "provider": "google",
+   "usage": {
+    "input": 3951,
+    "output": 88,
+    "cacheRead": 28417,
+    "cacheWrite": 0,
+    "reasoning": 0
+   },
+   "durationMs": 8920,
+   "thinkingLevel": "medium",
+   "stopReason": "toolUse",
+   "ts": 1797077199225
+  },
+  {
+   "model": "gemini-3.5-flash-lite",
+   "provider": "google",
+   "usage": {
+    "input": 2692,
+    "output": 1454,
+    "cacheRead": 30448,
+    "cacheWrite": 0,
+    "reasoning": 0
+   },
+   "durationMs": 7593,
+   "thinkingLevel": "medium",
+   "stopReason": "toolUse",
+   "ts": 1797077208152
+  },
+  {
+   "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+   "provider": "harbor-endpoint",
+   "usage": {
+    "input": 3833,
+    "output": 51,
+    "cacheRead": 29568,
+    "cacheWrite": 0,
+    "reasoning": 0
+   },
+   "durationMs": 2520,
+   "thinkingLevel": "off",
+   "stopReason": "toolUse",
+   "ts": 1797077215760
+  },
+  {
+   "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+   "provider": "harbor-endpoint",
+   "usage": {
+    "input": 1908,
+    "output": 60,
+    "cacheRead": 31680,
+    "cacheWrite": 0,
+    "reasoning": 0
+   },
+   "durationMs": 1724,
+   "thinkingLevel": "off",
+   "stopReason": "toolUse",
+   "ts": 1797077218299
+  },
+  {
+   "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+   "provider": "harbor-endpoint",
+   "usage": {
+    "input": 2381,
+    "output": 86,
+    "cacheRead": 31680,
+    "cacheWrite": 0,
+    "reasoning": 0
+   },
+   "durationMs": 3008,
+   "thinkingLevel": "off",
+   "stopReason": "toolUse",
+   "ts": 1797077220042
+  },
+  {
+   "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+   "provider": "harbor-endpoint",
+   "usage": {
+    "input": 487,
+    "output": 277,
+    "cacheRead": 33792,
+    "cacheWrite": 0,
+    "reasoning": 232
+   },
+   "durationMs": 3462,
+   "thinkingLevel": "medium",
+   "stopReason": "toolUse",
+   "ts": 1797077223068
+  },
+  {
+   "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+   "provider": "harbor-endpoint",
+   "usage": {
+    "input": 799,
+    "output": 77,
+    "cacheRead": 33792,
+    "cacheWrite": 0,
+    "reasoning": 21
+   },
+   "durationMs": 2136,
+   "thinkingLevel": "medium",
+   "stopReason": "toolUse",
+   "ts": 1797077226546
+  },
+  {
+   "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+   "provider": "harbor-endpoint",
+   "usage": {
+    "input": 1085,
+    "output": 269,
+    "cacheRead": 33792,
+    "cacheWrite": 0,
+    "reasoning": 101
+   },
+   "durationMs": 3334,
+   "thinkingLevel": "medium",
+   "stopReason": "toolUse",
+   "ts": 1797077228691
+  },
+  {
+   "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+   "provider": "harbor-endpoint",
+   "usage": {
+    "input": 1389,
+    "output": 105,
+    "cacheRead": 33792,
+    "cacheWrite": 0,
+    "reasoning": 0
+   },
+   "durationMs": 10995,
+   "thinkingLevel": "off",
+   "stopReason": "toolUse",
+   "ts": 1797077232035
+  },
+  {
+   "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+   "provider": "harbor-endpoint",
+   "usage": {
+    "input": 1576,
+    "output": 177,
+    "cacheRead": 33792,
+    "cacheWrite": 0,
+    "reasoning": 0
+   },
+   "durationMs": 8376,
+   "thinkingLevel": "off",
+   "stopReason": "toolUse",
+   "ts": 1797077243047
+  },
+  {
+   "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+   "provider": "harbor-endpoint",
+   "usage": {
+    "input": 1788,
+    "output": 99,
+    "cacheRead": 33792,
+    "cacheWrite": 0,
+    "reasoning": 0
+   },
+   "durationMs": 3744,
+   "thinkingLevel": "off",
+   "stopReason": "toolUse",
+   "ts": 1797077251434
+  },
+  {
+   "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+   "provider": "harbor-endpoint",
+   "usage": {
+    "input": 2079,
+    "output": 104,
+    "cacheRead": 33792,
+    "cacheWrite": 0,
+    "reasoning": 0
+   },
+   "durationMs": 2165,
+   "thinkingLevel": "off",
+   "stopReason": "toolUse",
+   "ts": 1797077255196
+  },
+  {
+   "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+   "provider": "harbor-endpoint",
+   "usage": {
+    "input": 177,
+    "output": 177,
+    "cacheRead": 35904,
+    "cacheWrite": 0,
+    "reasoning": 0
+   },
+   "durationMs": 3549,
+   "thinkingLevel": "off",
+   "stopReason": "toolUse",
+   "ts": 1797077257372
+  },
+  {
+   "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+   "provider": "harbor-endpoint",
+   "usage": {
+    "input": 389,
+    "output": 59,
+    "cacheRead": 35904,
+    "cacheWrite": 0,
+    "reasoning": 0
+   },
+   "durationMs": 2222,
+   "thinkingLevel": "off",
+   "stopReason": "toolUse",
+   "ts": 1797077260931
+  },
+  {
+   "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+   "provider": "harbor-endpoint",
+   "usage": {
+    "input": 560,
+    "output": 61,
+    "cacheRead": 35904,
+    "cacheWrite": 0,
+    "reasoning": 6
+   },
+   "durationMs": 1827,
+   "thinkingLevel": "medium",
+   "stopReason": "toolUse",
+   "ts": 1797077263231
+  },
+  {
+   "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+   "provider": "harbor-endpoint",
+   "usage": {
+    "input": 1631,
+    "output": 55,
+    "cacheRead": 35904,
+    "cacheWrite": 0,
+    "reasoning": 0
+   },
+   "durationMs": 1870,
+   "thinkingLevel": "off",
+   "stopReason": "toolUse",
+   "ts": 1797077280367
+  },
+  {
+   "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+   "provider": "harbor-endpoint",
+   "usage": {
+    "input": 1706,
+    "output": 61,
+    "cacheRead": 35904,
+    "cacheWrite": 0,
+    "reasoning": 9
+   },
+   "durationMs": 1615,
+   "thinkingLevel": "medium",
+   "stopReason": "toolUse",
+   "ts": 1797077282464
+  },
+  {
+   "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+   "provider": "harbor-endpoint",
+   "usage": {
+    "input": 1788,
+    "output": 92,
+    "cacheRead": 35904,
+    "cacheWrite": 0,
+    "reasoning": 16
+   },
+   "durationMs": 5480,
+   "thinkingLevel": "medium",
+   "stopReason": "toolUse",
+   "ts": 1797077284336
+  },
+  {
+   "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+   "provider": "harbor-endpoint",
+   "usage": {
+    "input": 1909,
+    "output": 65,
+    "cacheRead": 35904,
+    "cacheWrite": 0,
+    "reasoning": 14
+   },
+   "durationMs": 2075,
+   "thinkingLevel": "medium",
+   "stopReason": "toolUse",
+   "ts": 1797077289889
+  },
+  {
+   "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+   "provider": "harbor-endpoint",
+   "usage": {
+    "input": 2143,
+    "output": 73,
+    "cacheRead": 35904,
+    "cacheWrite": 0,
+    "reasoning": 7
+   },
+   "durationMs": 2063,
+   "thinkingLevel": "medium",
+   "stopReason": "toolUse",
+   "ts": 1797077297480
+  },
+  {
+   "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+   "provider": "harbor-endpoint",
+   "usage": {
+    "input": 536,
+    "output": 86,
+    "cacheRead": 38016,
+    "cacheWrite": 0,
+    "reasoning": 23
+   },
+   "durationMs": 2532,
+   "thinkingLevel": "medium",
+   "stopReason": "toolUse",
+   "ts": 1797077306128
+  },
+  {
+   "model": "gemini-3.5-flash-lite",
+   "provider": "google",
+   "usage": {
+    "input": 0,
+    "output": 0,
+    "cacheRead": 0,
+    "cacheWrite": 0,
+    "reasoning": 0
+   },
+   "durationMs": 1,
+   "thinkingLevel": "medium",
+   "stopReason": "aborted",
+   "ts": 1797077321733
+  }
+ ],
+ "subtaskCalls": [],
+ "sources": {
+  "result": "result.json",
+  "sessions": [
+   "2026-12-12T12-03-47-962Z_01a26a23-4c79-7134-a038-c47fb0bd92a7.jsonl"
+  ],
+  "trace": "agent/router/trace.jsonl"
+ }
+}
